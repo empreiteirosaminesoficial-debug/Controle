@@ -657,9 +657,14 @@ export default function App() {
         // A migração é idempotente: usa o ID do comprovante e o vínculo exato do estabelecimento.
         const legacyReceipts = loadGeneratedReceipts().filter((receipt) => !receipt.isConsolidated);
         const synchronizedServices = cloudServices.map((service) => {
-          const legacyForService = legacyReceipts.filter(
-            (receipt) => receipt.serviceId === service.id && receipt.storeId === service.storeId
-          );
+          const legacyForService = legacyReceipts
+            .filter((receipt) => receipt.serviceId === service.id && receipt.storeId === service.storeId)
+            .map((receipt) => {
+              const photoAlreadyAttached = Boolean(
+                receipt.photoUrl && (service.photos || []).some((photo) => photo.dataUrl === receipt.photoUrl)
+              );
+              return photoAlreadyAttached ? { ...receipt, photoUrl: undefined } : receipt;
+            });
           if (legacyForService.length === 0) return service;
           const receiptMap = new Map<string, GeneratedReceipt>();
           (service.receipts || []).forEach((receipt) => receiptMap.set(receipt.id, receipt));
