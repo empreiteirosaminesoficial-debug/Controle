@@ -1521,10 +1521,37 @@ export default function App() {
       : (service.valuePaid || 0) > 0
         ? [{ id: `pay_legacy_${service.id}`, amount: service.valuePaid, method: service.paymentMethod || 'Outro', date: service.paidDate || service.date, recordedAt: service.updatedAt || service.createdAt }]
         : [];
-    const paymentHistory: PaymentInstallment[] = [
-      ...priorHistory,
-      { id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, amount: paymentAmount, method, date: paymentDate, recordedAt: now },
-    ];
+    const newPayment: PaymentInstallment = {
+      id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      amount: paymentAmount,
+      method,
+      date: paymentDate,
+      recordedAt: now,
+    };
+    const paymentHistory: PaymentInstallment[] = [...priorHistory, newPayment];
+    const targetStoreForPayment = stores.find((store) => store.id === service.storeId);
+    const paymentReceipt: GeneratedReceipt = {
+      id: `receipt_payment_${newPayment.id}`,
+      receiptNumber: generateReceiptNumber(),
+      serviceId: service.id,
+      serviceDescription: service.description,
+      storeId: service.storeId,
+      storeName: service.storeName,
+      storeCnpj: service.storeCnpj,
+      clientOwnerEmail: targetStoreForPayment?.ownerEmail || targetStoreForPayment?.email || '',
+      amountReceived: paymentAmount,
+      totalServiceCharged: totalDue,
+      totalServicePaidBefore: service.valuePaid || 0,
+      newRemainingBalance: Math.max(0, totalDue - newPaidTotal),
+      paymentMethod: method,
+      paymentDate,
+      notes: `Recibo do pagamento registrado na parcela ${paymentHistory.length}.`,
+      generatedAt: now,
+      generatedBy: user?.email || 'Administrador',
+      paymentHistory: [...paymentHistory],
+    };
+    saveNewGeneratedReceipt(paymentReceipt);
+
     let updatedRecord: ServiceRecord = {
       ...service,
       valuePaid: newPaidTotal,
@@ -1532,6 +1559,7 @@ export default function App() {
       paymentMethod: method,
       paidDate: isPaidInFull ? paymentDate : service.paidDate,
       paymentHistory,
+      receipts: [...(service.receipts || []).filter((receipt) => receipt.id !== paymentReceipt.id), paymentReceipt],
       updatedAt: now,
     };
 
