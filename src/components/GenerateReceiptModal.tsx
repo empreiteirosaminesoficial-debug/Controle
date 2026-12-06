@@ -226,6 +226,7 @@ export const GenerateReceiptModal: React.FC<GenerateReceiptModalProps> = ({
       paymentMethod,
       paymentHistory,
       photos: updatedPhotos,
+      receipts: [...(activeService.receipts || []).filter((receipt) => receipt.id !== receiptData.id), receiptData],
       updatedAt: nowIso,
     };
 
