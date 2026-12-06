@@ -96,9 +96,15 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
     document.body.removeChild(a);
   };
 
-  const totalAttachments = allProofItems.length;
   const consolidatedReceipts = services.map((service) => service.consolidatedReceipt).filter((receipt): receipt is GeneratedReceipt => Boolean(receipt));
-  const receiptsCount = allProofItems.filter(i => i.isReceipt).length;
+  const individualReceipts = services.flatMap((service) =>
+    (service.receipts || []).filter((receipt) =>
+      receipt.id !== service.consolidatedReceipt?.id && !(service.consolidatedReceipt && receipt.newRemainingBalance <= 0.01)
+    )
+  );
+  const photoReceiptsCount = allProofItems.filter((item) => item.isReceipt).length;
+  const receiptsCount = photoReceiptsCount + individualReceipts.length + consolidatedReceipts.length;
+  const totalAttachments = allProofItems.length + individualReceipts.length + consolidatedReceipts.length;
   const photosCount = allProofItems.filter(i => !i.isReceipt).length;
 
   return (
@@ -149,6 +155,38 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
           <span className="text-[11px] text-sky-600">Evidências de vistorias e obras</span>
         </div>
       </div>
+
+      {individualReceipts.length > 0 && (
+        <section className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-xl bg-amber-100 text-amber-700"><Receipt className="w-4 h-4" /></div>
+            <div><h3 className="text-sm font-extrabold text-slate-900">Comprovantes de pagamentos</h3><p className="text-[11px] text-slate-500">Comprovantes individuais sincronizados junto aos serviços do cliente</p></div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {individualReceipts.map((receipt) => (
+              <article key={receipt.id} className="rounded-xl border border-amber-100 bg-amber-50/40 p-3 sm:p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900 truncate">{receipt.serviceDescription}</p>
+                    <p className="text-[11px] text-slate-500 mt-1">{receipt.storeName} • {receipt.storeCnpj || 'Documento não informado'}</p>
+                    <p className="text-[10px] text-amber-800 font-bold mt-1">Comprovante #{receipt.receiptNumber} • {receipt.paymentDate.split('-').reverse().join('/')}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">Pagamento via {receipt.paymentMethod}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-[10px] text-slate-500">Valor recebido</p>
+                    <p className="text-base font-extrabold text-emerald-700">{formatCurrency(receipt.amountReceived)}</p>
+                    <p className="text-[10px] text-slate-500">Saldo: {formatCurrency(receipt.newRemainingBalance)}</p>
+                  </div>
+                </div>
+                {receipt.notes && <p className="mt-2 pt-2 border-t border-amber-100 text-[11px] text-slate-600">{receipt.notes}</p>}
+                {receipt.photoUrl && (
+                  <a href={receipt.photoUrl} download={`comprovante-${receipt.receiptNumber}.jpg`} className="inline-flex mt-2 text-[11px] font-bold text-sky-700 hover:text-sky-900">Ver/baixar comprovante anexado</a>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {consolidatedReceipts.length > 0 && (
         <section className="bg-white rounded-2xl border border-emerald-200 shadow-xs p-4 sm:p-5 space-y-3">
@@ -210,7 +248,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
               filterType === 'comprovantes' ? 'bg-amber-600 text-white shadow-2xs' : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
             }`}
           >
-            Comprovantes ({receiptsCount})
+            Comprovantes anexados ({photoReceiptsCount})
           </button>
           <button
             type="button"
