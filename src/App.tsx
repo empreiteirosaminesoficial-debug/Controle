@@ -653,8 +653,27 @@ export default function App() {
     const unsubServices = listenCloudServices((cloudServices) => {
       if (!active || isRemoteSyncRef.current) return;
       if (cloudServices && cloudServices.length > 0) {
-        setServices(cloudServices);
-        saveServices(cloudServices);
+        // Migra comprovantes individuais antigos do cache do ADM para o próprio documento do serviço.
+        // A migração é idempotente: usa o ID do comprovante e o vínculo exato do estabelecimento.
+        const legacyReceipts = loadGeneratedReceipts().filter((receipt) => !receipt.isConsolidated);
+        const synchronizedServices = cloudServices.map((service) => {
+          const legacyForService = legacyReceipts.filter(
+            (receipt) => receipt.serviceId === service.id && receipt.storeId === service.storeId
+          );
+          if (legacyForService.length === 0) return service;
+          const receiptMap = new Map<string, GeneratedReceipt>();
+          (service.receipts || []).forEach((receipt) => receiptMap.set(receipt.id, receipt));
+          legacyForService.forEach((receipt) => receiptMap.set(receipt.id, receipt));
+          const mergedReceipts = Array.from(receiptMap.values());
+          if (mergedReceipts.length === (service.receipts || []).length) return service;
+          const migratedService = { ...service, receipts: mergedReceipts };
+          saveCloudService(migratedService).catch((error) => {
+            console.warn('[Comprovantes] Falha ao migrar comprovantes antigos para a nuvem:', error);
+          });
+          return migratedService;
+        });
+        setServices(synchronizedServices);
+        saveServices(synchronizedServices);
       }
     });
 
@@ -1635,7 +1654,10 @@ export default function App() {
 
     setServices(updatedList);
     const currentSelected = updatedList.find(s => s.id === serviceId);
-    if (currentSelected) setSelectedServiceForPhoto(currentSelected);
+    if (currentSelected) {
+      setSelectedServiceForPhoto(currentSelected);
+      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar fotos anexadas:', error));
+    }
 
     addNotificationRecord({
       title: 'Fotos Anexadas ao Serviço 📷',
@@ -1669,7 +1691,10 @@ export default function App() {
 
     setServices(updatedList);
     const currentSelected = updatedList.find(s => s.id === serviceId);
-    if (currentSelected) setSelectedServiceForPhoto(currentSelected);
+    if (currentSelected) {
+      setSelectedServiceForPhoto(currentSelected);
+      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar remoção de foto:', error));
+    }
 
     logAdminActionSync(
       'Foto Removida',
