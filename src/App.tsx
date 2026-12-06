@@ -1250,6 +1250,9 @@ export default function App() {
     const receiptsById = new Map<string, GeneratedReceipt>();
 
     userServices.forEach((service) => {
+      (service.receipts || []).forEach((receipt) => {
+        receiptsById.set(receipt.id, receipt);
+      });
       if (service.consolidatedReceipt) {
         receiptsById.set(service.consolidatedReceipt.id, service.consolidatedReceipt);
       }
