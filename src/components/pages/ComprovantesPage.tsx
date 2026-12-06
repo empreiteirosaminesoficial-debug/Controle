@@ -145,7 +145,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
         <div className="bg-white p-3.5 rounded-xl border border-amber-200 bg-amber-50/30 shadow-xs">
           <span className="text-[10px] font-bold uppercase text-amber-600 block tracking-wider">Comprovantes Financeiros</span>
-          <span className="text-xl font-extrabold text-amber-700 mt-1 block">{receiptsCount + consolidatedReceipts.length}</span>
+          <span className="text-xl font-extrabold text-amber-700 mt-1 block">{receiptsCount}</span>
           <span className="text-[11px] text-amber-600">Recibos, parcelas e quitações consolidadas</span>
         </div>
 
