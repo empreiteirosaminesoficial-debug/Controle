@@ -653,8 +653,32 @@ export default function App() {
     const unsubServices = listenCloudServices((cloudServices) => {
       if (!active || isRemoteSyncRef.current) return;
       if (cloudServices && cloudServices.length > 0) {
-        setServices(cloudServices);
-        saveServices(cloudServices);
+        // Migra comprovantes individuais antigos do cache do ADM para o próprio documento do serviço.
+        // A migração é idempotente: usa o ID do comprovante e o vínculo exato do estabelecimento.
+        const legacyReceipts = loadGeneratedReceipts().filter((receipt) => !receipt.isConsolidated);
+        const synchronizedServices = cloudServices.map((service) => {
+          const legacyForService = legacyReceipts
+            .filter((receipt) => receipt.serviceId === service.id && receipt.storeId === service.storeId)
+            .map((receipt) => {
+              const photoAlreadyAttached = Boolean(
+                receipt.photoUrl && (service.photos || []).some((photo) => photo.dataUrl === receipt.photoUrl)
+              );
+              return photoAlreadyAttached ? { ...receipt, photoUrl: undefined } : receipt;
+            });
+          if (legacyForService.length === 0) return service;
+          const receiptMap = new Map<string, GeneratedReceipt>();
+          (service.receipts || []).forEach((receipt) => receiptMap.set(receipt.id, receipt));
+          legacyForService.forEach((receipt) => receiptMap.set(receipt.id, receipt));
+          const mergedReceipts = Array.from(receiptMap.values());
+          if (mergedReceipts.length === (service.receipts || []).length) return service;
+          const migratedService = { ...service, receipts: mergedReceipts };
+          saveCloudService(migratedService).catch((error) => {
+            console.warn('[Comprovantes] Falha ao migrar comprovantes antigos para a nuvem:', error);
+          });
+          return migratedService;
+        });
+        setServices(synchronizedServices);
+        saveServices(synchronizedServices);
       }
     });
 
@@ -1231,6 +1255,9 @@ export default function App() {
     const receiptsById = new Map<string, GeneratedReceipt>();
 
     userServices.forEach((service) => {
+      (service.receipts || []).forEach((receipt) => {
+        receiptsById.set(receipt.id, receipt);
+      });
       if (service.consolidatedReceipt) {
         receiptsById.set(service.consolidatedReceipt.id, service.consolidatedReceipt);
       }
@@ -1502,10 +1529,37 @@ export default function App() {
       : (service.valuePaid || 0) > 0
         ? [{ id: `pay_legacy_${service.id}`, amount: service.valuePaid, method: service.paymentMethod || 'Outro', date: service.paidDate || service.date, recordedAt: service.updatedAt || service.createdAt }]
         : [];
-    const paymentHistory: PaymentInstallment[] = [
-      ...priorHistory,
-      { id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, amount: paymentAmount, method, date: paymentDate, recordedAt: now },
-    ];
+    const newPayment: PaymentInstallment = {
+      id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      amount: paymentAmount,
+      method,
+      date: paymentDate,
+      recordedAt: now,
+    };
+    const paymentHistory: PaymentInstallment[] = [...priorHistory, newPayment];
+    const targetStoreForPayment = stores.find((store) => store.id === service.storeId);
+    const paymentReceipt: GeneratedReceipt = {
+      id: `receipt_payment_${newPayment.id}`,
+      receiptNumber: generateReceiptNumber(),
+      serviceId: service.id,
+      serviceDescription: service.description,
+      storeId: service.storeId,
+      storeName: service.storeName,
+      storeCnpj: service.storeCnpj,
+      clientOwnerEmail: targetStoreForPayment?.ownerEmail || targetStoreForPayment?.email || '',
+      amountReceived: paymentAmount,
+      totalServiceCharged: totalDue,
+      totalServicePaidBefore: service.valuePaid || 0,
+      newRemainingBalance: Math.max(0, totalDue - newPaidTotal),
+      paymentMethod: method,
+      paymentDate,
+      notes: `Recibo do pagamento registrado na parcela ${paymentHistory.length}.`,
+      generatedAt: now,
+      generatedBy: user?.email || 'Administrador',
+      paymentHistory: [...paymentHistory],
+    };
+    saveNewGeneratedReceipt(paymentReceipt);
+
     let updatedRecord: ServiceRecord = {
       ...service,
       valuePaid: newPaidTotal,
@@ -1513,6 +1567,7 @@ export default function App() {
       paymentMethod: method,
       paidDate: isPaidInFull ? paymentDate : service.paidDate,
       paymentHistory,
+      receipts: [...(service.receipts || []).filter((receipt) => receipt.id !== paymentReceipt.id), paymentReceipt],
       updatedAt: now,
     };
 
@@ -1635,7 +1690,10 @@ export default function App() {
 
     setServices(updatedList);
     const currentSelected = updatedList.find(s => s.id === serviceId);
-    if (currentSelected) setSelectedServiceForPhoto(currentSelected);
+    if (currentSelected) {
+      setSelectedServiceForPhoto(currentSelected);
+      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar fotos anexadas:', error));
+    }
 
     addNotificationRecord({
       title: 'Fotos Anexadas ao Serviço 📷',
@@ -1669,7 +1727,10 @@ export default function App() {
 
     setServices(updatedList);
     const currentSelected = updatedList.find(s => s.id === serviceId);
-    if (currentSelected) setSelectedServiceForPhoto(currentSelected);
+    if (currentSelected) {
+      setSelectedServiceForPhoto(currentSelected);
+      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar remoção de foto:', error));
+    }
 
     logAdminActionSync(
       'Foto Removida',

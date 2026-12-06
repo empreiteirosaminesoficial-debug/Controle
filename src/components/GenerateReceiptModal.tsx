@@ -226,6 +226,8 @@ export const GenerateReceiptModal: React.FC<GenerateReceiptModalProps> = ({
       paymentMethod,
       paymentHistory,
       photos: updatedPhotos,
+      // A foto do comprovante já fica em photos; não duplicar a mesma base64 no documento do Firestore.
+      receipts: [...(activeService.receipts || []).filter((receipt) => receipt.id !== receiptData.id), { ...receiptData, photoUrl: undefined }],
       updatedAt: nowIso,
     };
 

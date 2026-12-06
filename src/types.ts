@@ -41,6 +41,8 @@ export interface ServiceRecord {
   paidDate?: string;    // Data de quitação
   paymentHistory?: PaymentInstallment[];
   consolidatedReceipt?: GeneratedReceipt;
+  /** Comprovantes individuais vinculados ao serviço e sincronizados pelo Firestore. */
+  receipts?: GeneratedReceipt[];
   notes?: string;
   photos: ServicePhoto[];
   createdAt: string;
