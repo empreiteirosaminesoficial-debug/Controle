@@ -13,7 +13,7 @@ import {
   type Firestore,
 } from 'firebase-admin/firestore';
 import { createHash, createPrivateKey, sign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const ADMIN_EMAIL = 'empreiteirosaminesoficial@gmail.com';
 const DEVICE_COLLECTION = 'deviceAuthorizations';
@@ -62,20 +62,28 @@ function createDeviceAuthorizationToken(
   role: DeviceRole,
   deviceId: string,
 ) {
-  const privateKeyValue =
-    process.env.DEVICE_TOKEN_PRIVATE_KEY ||
-    readFileSync('.device-token-private.pem', 'utf8');
-
-  const privateKey = createPrivateKey(
-    privateKeyValue.replace(/\\n/g, '\n'),
-  );
-
   const issuedAt = Date.now();
   const expiresAt =
     role === 'client'
       ? issuedAt + 12 * 60 * 60 * 1000
       : null;
 
+  const privateKeyValue =
+    process.env.DEVICE_TOKEN_PRIVATE_KEY ||
+    (existsSync('.device-token-private.pem')
+      ? readFileSync('.device-token-private.pem', 'utf8')
+      : '');
+
+  // A assinatura é opcional porque o cliente valida a autorização diretamente
+  // pelo endpoint autenticado /check. A ausência da chave não deve bloquear
+  // o registro do aparelho.
+  if (!privateKeyValue) {
+    return { authorizationToken: null, expiresAt };
+  }
+
+  const privateKey = createPrivateKey(
+    privateKeyValue.replace(/\\n/g, '\n'),
+  );
   const payload = {
     version: 1,
     uid,
