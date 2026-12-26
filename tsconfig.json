@@ -31,6 +31,7 @@
     "_backups",
     "backup-correcao-logo-20261128-203642",
     "node_modules",
-    "dist"
+    "dist",
+    "backups"
   ]
 }

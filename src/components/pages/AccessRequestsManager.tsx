@@ -19,6 +19,7 @@ interface AccessRequestsManagerProps { stores: StoreProfile[]; }
 export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ stores }) => {
   const [requests, setRequests] = useState<AccessRequest[]>([]);
   const [selectedStoreByUid, setSelectedStoreByUid] = useState<Record<string, string[]>>({});
+  const [contactEmailByUid, setContactEmailByUid] = useState<Record<string, string>>({});
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -32,12 +33,41 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
         return bTime - aTime;
       });
       setRequests(rows);
+      setContactEmailByUid((prev) => {
+        const next = { ...prev };
+        rows.forEach((row) => {
+          if (next[row.uid] === undefined) next[row.uid] = row.email;
+        });
+        return next;
+      });
     }, (err) => setError(err.message || 'Não foi possível carregar as solicitações.'));
     return unsubscribe;
   }, []);
 
   const storeNames = useMemo(() => new Map(stores.map((store) => [store.id, store.nomeFantasia || store.razaoSocial || store.cnpj])), [stores]);
   const pendingCount = requests.filter((item) => !item.status || item.status === 'pending').length;
+
+  const getApprovalEmail = (request: AccessRequest): string | null => {
+    const email = (contactEmailByUid[request.uid] ?? request.email).trim();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Informe um endere?o de e-mail v?lido para receber a confirma??o.');
+      return null;
+    }
+    return window.confirm('Confirma a aprova??o de ' + (request.displayName || request.email) + ' e o envio da confirma??o para ' + email + '?') ? email : null;
+  };
+
+  const sendApprovalEmail = async (request: AccessRequest, email: string) => {
+    const current = auth.currentUser;
+    if (!current) throw new Error('Sess?o administrativa n?o encontrada.');
+    const token = await current.getIdToken();
+    const response = await fetch('/api/admin/send-approval-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ email, displayName: request.displayName || '' }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) throw new Error(result.message || 'O Brevo n?o confirmou o envio.');
+  };
 
   const assignStore = async (request: AccessRequest) => {
     const current = auth.currentUser;
@@ -84,6 +114,11 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
       return;
     }
 
+    const shouldSendApprovalEmail = request.status !== 'approved';
+    const approvalEmail = shouldSendApprovalEmail ? getApprovalEmail(request) : null;
+    if (shouldSendApprovalEmail && !approvalEmail) return;
+
+    let newlyApproved = false;
     setBusyUid(request.uid);
     setError('');
     setMessage('');
@@ -96,6 +131,7 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
         if (!fresh.exists()) throw new Error('Solicitação não encontrada. Atualize a lista.');
 
         const data = fresh.data();
+        newlyApproved = data.status !== 'approved';
         if (data.status === 'rejected') throw new Error('Esta solicitação foi rejeitada.');
 
         const currentIds = Array.isArray(data.storeIds)
@@ -152,7 +188,17 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
         });
       });
 
-      setMessage(`${newIds.length} estabelecimento(s) vinculado(s) à conta ${request.email}.`);
+      let emailResult = '';
+      if (shouldSendApprovalEmail && newlyApproved && approvalEmail) {
+        try {
+          await sendApprovalEmail(request, approvalEmail);
+          emailResult = ' Confirmacao enviada para ' + approvalEmail + '.';
+        } catch (emailError) {
+          emailResult = ' A aprovacao foi concluida, mas o e-mail nao foi enviado.';
+        }
+      }
+
+      setMessage(`${newIds.length} estabelecimento(s) vinculado(s) à conta ${request.email}.${emailResult}`);
       setSelectedStoreByUid((prev) => ({ ...prev, [request.uid]: [] }));
     } catch (err: any) {
       setError(err?.message || 'Não foi possível aprovar e vincular os estabelecimentos.');
@@ -166,6 +212,10 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
       setError('Somente a conta administrativa Google verificada pode ativar perfis.');
       return;
     }
+    const shouldSendApprovalEmail = request.status !== 'approved';
+    const approvalEmail = shouldSendApprovalEmail ? getApprovalEmail(request) : null;
+    if (shouldSendApprovalEmail && !approvalEmail) return;
+
     setBusyUid(request.uid);
     setError('');
     setMessage('');
@@ -176,7 +226,18 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
         reviewedBy: current.uid,
         reviewedAt: serverTimestamp(),
       });
-      setMessage(`Perfil de ${request.email} ativado sem vínculo com loja. Nenhum dado empresarial será liberado até a aprovação de um estabelecimento.`);
+
+      let emailResult = '';
+      if (shouldSendApprovalEmail && approvalEmail) {
+        try {
+          await sendApprovalEmail(request, approvalEmail);
+          emailResult = ' Confirmacao enviada para ' + approvalEmail + '.';
+        } catch (emailError) {
+          emailResult = ' O perfil foi ativado, mas o e-mail nao foi enviado.';
+        }
+      }
+
+      setMessage(`Perfil de ${request.email} ativado sem vínculo com loja. Nenhum dado empresarial será liberado até a aprovação de um estabelecimento.${emailResult}`);
     } catch (err: any) {
       setError(err?.message || 'Não foi possível ativar o perfil sem vínculo.');
     } finally {
@@ -255,7 +316,21 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
               <span className={`shrink-0 text-[10px] font-extrabold uppercase rounded-full px-2 py-1 ${pending ? 'bg-amber-50 text-amber-800' : request.status === 'approved' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{pending ? 'Pendente' : request.status === 'approved' ? 'Aprovada' : 'Rejeitada'}</span>
             </div>
             {linked.length > 0 && <div className="flex flex-wrap gap-1.5">{linked.map((id) => <span key={id} className="text-[10px] px-2 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-100 inline-flex items-center gap-1.5">{storeNames.get(id)}<button type="button" disabled={busyUid === request.uid} onClick={() => revokeStore(request, id)} className="font-black text-rose-700 hover:text-rose-900 disabled:opacity-40" title="Remover acesso deste estabelecimento" aria-label={`Remover vínculo ${storeNames.get(id)}`}>×</button></span>)}</div>}
-            {request.status !== 'rejected' && <div className="flex flex-col sm:flex-row gap-2">
+            {request.status !== 'rejected' && <div className="space-y-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold text-slate-700">E-mail para receber a confirma??o:</span>
+                <input
+                  type="email"
+                  value={contactEmailByUid[request.uid] ?? request.email}
+                  onChange={(e) => setContactEmailByUid((prev) => ({ ...prev, [request.uid]: e.target.value }))}
+                  disabled={busyUid === request.uid}
+                  maxLength={254}
+                  placeholder="Digite o e-mail de contato"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-emerald-500 disabled:opacity-50"
+                />
+                <span className="text-[10px] text-slate-500">Este endere?o ser? usado somente para a confirma??o. O e-mail de login n?o ser? alterado.</span>
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
               <div className="min-w-0 flex-1 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <p className="text-xs font-bold text-slate-700">Selecione um ou mais estabelecimentos:</p>
                 <div className="max-h-48 overflow-y-auto space-y-2">
@@ -283,7 +358,7 @@ export const AccessRequestsManager: React.FC<AccessRequestsManagerProps> = ({ st
               </div>
               <button type="button" disabled={busyUid === request.uid || !(selectedStoreByUid[request.uid] || []).some((id) => !linked.includes(id))} onClick={() => assignStore(request)} className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"><Link2 className="w-3.5 h-3.5" />{busyUid === request.uid ? 'Processando...' : linked.length ? 'Adicionar vínculo' : request.status === 'approved' ? 'Vincular estabelecimento' : 'Aprovar e vincular'}</button>
               {linked.length === 0 && request.status !== 'approved' && <button type="button" disabled={busyUid === request.uid} onClick={() => approveWithoutStore(request)} className="px-3 py-2 rounded-xl border border-sky-200 text-sky-700 hover:bg-sky-50 text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5" />Ativar perfil sem loja</button>}
-              {pending && <button type="button" disabled={busyUid === request.uid} onClick={() => rejectRequest(request)} className="px-3 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"><XCircle className="w-3.5 h-3.5" />Rejeitar</button>}
+              </div>
             </div>}
             {request.status === 'approved' && linked.length === 0 && <p className="text-xs text-sky-700">Perfil ativo sem estabelecimento vinculado. O cliente pode entrar, mas não acessa dados de lojas até um vínculo ser aprovado.</p>}
           </article>;

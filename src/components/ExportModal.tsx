@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   X,
   FileText,
@@ -16,7 +16,7 @@ import {
   ArrowRight,
   Archive
 } from 'lucide-react';
-import { ServiceRecord, StoreProfile } from '../types';
+import { ServiceRecord, StoreProfile, VisitaRecord } from '../types';
 import {
   exportServicesToExcel,
   exportServicesToPdf,
@@ -28,14 +28,18 @@ interface ExportModalProps {
   isOpen: boolean;
   onClose: () => void;
   services: ServiceRecord[];
+  visits: VisitaRecord[];
   stores: StoreProfile[];
+  initialStoreFilter?: string;
 }
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   isOpen,
   onClose,
   services,
+  visits,
   stores,
+  initialStoreFilter = 'todas',
 }) => {
   const [selectedStoreId, setSelectedStoreId] = useState<string>('todas');
   const [selectedMonth, setSelectedMonth] = useState<string>('todos');
@@ -44,11 +48,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [isGeneratingConsolidated, setIsGeneratingConsolidated] = useState<boolean>(false);
   const [isGeneratingExcel, setIsGeneratingExcel] = useState<boolean>(false);
 
+  useEffect(() => {
+    if (isOpen) setSelectedStoreId(initialStoreFilter || 'todas');
+  }, [isOpen, initialStoreFilter]);
+
   if (!isOpen) return null;
 
   // Compute available months
   const monthsAvailable = Array.from(
-    new Set(services.map((s) => s.date.slice(0, 7)))
+    new Set([...services.map((s) => s.date.slice(0, 7)), ...visits.map((v) => v.date.slice(0, 7))])
   ).sort().reverse() as string[];
 
   // Filter services based on chosen export criteria
@@ -56,6 +64,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (selectedStoreId !== 'todas' && s.storeId !== selectedStoreId) return false;
     if (selectedMonth !== 'todos' && !s.date.startsWith(selectedMonth)) return false;
     if (selectedStatus !== 'todos' && s.paymentStatus !== selectedStatus) return false;
+    return true;
+  });
+
+  const filteredVisits = visits.filter((visit) => {
+    if (selectedStoreId !== 'todas' && visit.storeId !== selectedStoreId) return false;
+    if (selectedMonth !== 'todos' && !visit.date.startsWith(selectedMonth)) return false;
     return true;
   });
 
@@ -88,7 +102,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       storeName: selectedStoreObj?.nomeFantasia,
       monthFilter: selectedMonth !== 'todos' ? selectedMonth : undefined,
       statusFilter: selectedStatus,
-    });
+    }, filteredVisits);
     setDownloadSuccess('RelatÃ³rio de ServiÃ§os em PDF gerado e baixado com sucesso!');
     setTimeout(() => setDownloadSuccess(null), 4000);
   };
@@ -103,7 +117,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         storeName: selectedStoreObj?.nomeFantasia,
         monthFilter: selectedMonth !== 'todos' ? selectedMonth : undefined,
         statusFilter: selectedStatus,
-      });
+      }, filteredVisits);
 
       setDownloadSuccess('Planilha Excel (.xlsx) exportada e baixada com sucesso!');
       setTimeout(() => setDownloadSuccess(null), 4000);
@@ -232,7 +246,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
             {/* Live Count & Financial Summary */}
             <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between text-slate-600 text-[11px] gap-2">
-              <span>Registros selecionados: <strong className="text-slate-900">{filteredServices.length} serviÃ§os</strong></span>
+              <span>Registros selecionados: <strong className="text-slate-900">{filteredServices.length} {'servi\u00e7os e '}{filteredVisits.length} visitas</strong></span>
               <div className="flex items-center gap-3">
                 <span>Bruto: <strong className="text-slate-900">{formatCurrency(totalGross)}</strong></span>
                 <span>â€¢</span>

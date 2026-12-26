@@ -11,6 +11,57 @@ export interface ServicePhoto {
   sizeBytes?: number;
 }
 
+export interface MaterialInterestAdjustment {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  rate: number;
+  amount: number;
+  appliedAt: string;
+}
+
+export interface MaterialPurchaseRecord {
+  id: string;
+  serviceId: string;
+  storeId: string;
+  baseAmount: number;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+  adjustments: MaterialInterestAdjustment[];
+}
+
+export interface FinanceSettings {
+  enabled: boolean;
+  ratePercent: number;
+  intervalDays: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export type FinancialSourceType = 'legacy_debit' | 'material_purchase' | 'labor';
+
+export interface PaymentAllocationRecord {
+  id: string;
+  paymentId: string;
+  serviceId: string;
+  storeId: string;
+  sourceType: FinancialSourceType;
+  sourceId: string;
+  sourceDate: string;
+  amount: number;
+}
+
+export interface FinancialPaymentRecord {
+  id: string;
+  storeId: string;
+  amount: number;
+  method: PaymentMethod;
+  date: string;
+  recordedAt: string;
+  allocations: PaymentAllocationRecord[];
+}
+
 export interface PaymentInstallment {
   id: string;
   amount: number;
@@ -35,6 +86,7 @@ export interface ServiceRecord {
   valueCharged: number; // Valor cobrado (R$)
   valuePaid: number;    // Valor pago (R$)
   valueDebit: number;   // Débitos adicionais associados (R$)
+  materialPurchaseIds?: string[];
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   dueDate?: string;     // Data de vencimento
@@ -298,8 +350,10 @@ export type AppPage =
   | 'servicos'
   | 'visitas'
   | 'clientes'
+  | 'pagamentos'
   | 'comprovantes'
   | 'empresa'
+  | 'relatorios'
   | 'configuracao';
 
 export type ObraStatus = 'planejamento' | 'em_andamento' | 'pausada' | 'concluida';

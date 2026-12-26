@@ -25,7 +25,10 @@ import {
   UserProfile,
   AppNotification,
   ObraRecord,
-  VisitaRecord
+  VisitaRecord,
+  MaterialPurchaseRecord,
+  FinanceSettings,
+  FinancialPaymentRecord
 } from '../types';
 import {
   loadAuthSettings,
@@ -58,7 +61,173 @@ const PROFILES_COLLECTION = 'userProfiles';
 const NOTIFICATIONS_COLLECTION = 'notifications';
 const OBRAS_COLLECTION = 'obras';
 const VISITAS_COLLECTION = 'visitas';
+const FINANCIAL_RECORDS_COLLECTION = 'financialRecords';
 
+
+// ============================================================
+// REGISTROS FINANCEIROS INTERNOS - ACESSO EXCLUSIVO DO ADM
+// ============================================================
+
+const FINANCE_ADMIN_EMAIL = 'empreiteirosaminesoficial@gmail.com';
+const FINANCE_SETTINGS_DOC_ID = 'finance_settings';
+
+function isAuthorizedFinanceAdmin(): boolean {
+  const currentUser = auth.currentUser;
+  return Boolean(
+    currentUser &&
+    currentUser.email?.toLowerCase() === FINANCE_ADMIN_EMAIL &&
+    currentUser.emailVerified
+  );
+}
+
+/** Salva uma compra de material na coleção financeira privada. */
+export async function saveCloudMaterialPurchase(
+  purchase: MaterialPurchaseRecord
+): Promise<boolean> {
+  if (!isAuthorizedFinanceAdmin() || !purchase?.id || !purchase.storeId || !purchase.serviceId) {
+    return false;
+  }
+
+  try {
+    await setDoc(
+      doc(db, FINANCIAL_RECORDS_COLLECTION, `material_${purchase.id}`),
+      { recordType: 'material_purchase', ...purchase },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao salvar compra de material:', error);
+    return false;
+  }
+}
+
+/** Consulta compras de material exclusivamente no servidor. */
+export async function fetchCloudMaterialPurchases(
+  storeIds?: string[]
+): Promise<MaterialPurchaseRecord[]> {
+  if (!isAuthorizedFinanceAdmin()) return [];
+
+  try {
+    const result = await getDocsFromServer(
+      query(
+        collection(db, FINANCIAL_RECORDS_COLLECTION),
+        where('recordType', '==', 'material_purchase')
+      )
+    );
+
+    const allowedStores = storeIds?.length ? new Set(storeIds) : null;
+
+    return result.docs
+      .map((item) => {
+        const { recordType: _recordType, ...data } = item.data();
+        return data as MaterialPurchaseRecord;
+      })
+      .filter((purchase) => !allowedStores || allowedStores.has(purchase.storeId));
+  } catch (error) {
+    console.error('[Finance] Falha ao consultar compras de material:', error);
+    return [];
+  }
+}
+
+/** Exclui uma compra de material da coleção privada. */
+export async function deleteCloudMaterialPurchase(id: string): Promise<boolean> {
+  if (!isAuthorizedFinanceAdmin() || !id) return false;
+
+  try {
+    await deleteDoc(doc(db, FINANCIAL_RECORDS_COLLECTION, `material_${id}`));
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao excluir compra de material:', error);
+    return false;
+  }
+}
+
+/** Salva um pagamento e seu rateio cronológico na coleção privada. */
+export async function saveCloudFinancialPayment(
+  payment: FinancialPaymentRecord
+): Promise<boolean> {
+  if (!isAuthorizedFinanceAdmin() || !payment?.id || !payment.storeId) {
+    return false;
+  }
+
+  try {
+    await setDoc(
+      doc(db, FINANCIAL_RECORDS_COLLECTION, `payment_${payment.id}`),
+      { recordType: 'payment', ...payment },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao salvar pagamento:', error);
+    return false;
+  }
+}
+
+/** Consulta pagamentos e rateios exclusivamente no servidor. */
+export async function fetchCloudFinancialPayments(
+  storeIds?: string[]
+): Promise<FinancialPaymentRecord[]> {
+  if (!isAuthorizedFinanceAdmin()) return [];
+
+  try {
+    const result = await getDocsFromServer(
+      query(
+        collection(db, FINANCIAL_RECORDS_COLLECTION),
+        where('recordType', '==', 'payment')
+      )
+    );
+
+    const allowedStores = storeIds?.length ? new Set(storeIds) : null;
+
+    return result.docs
+      .map((item) => {
+        const { recordType: _recordType, ...data } = item.data();
+        return data as FinancialPaymentRecord;
+      })
+      .filter((payment) => !allowedStores || allowedStores.has(payment.storeId));
+  } catch (error) {
+    console.error('[Finance] Falha ao consultar pagamentos:', error);
+    return [];
+  }
+}
+
+/** Carrega as configurações financeiras privadas do ADM. */
+export async function loadCloudFinanceSettings(): Promise<FinanceSettings | null> {
+  if (!isAuthorizedFinanceAdmin()) return null;
+
+  try {
+    const snapshot = await getDocFromServer(
+      doc(db, FINANCIAL_RECORDS_COLLECTION, FINANCE_SETTINGS_DOC_ID)
+    );
+
+    if (!snapshot.exists()) return null;
+
+    const { recordType: _recordType, ...settings } = snapshot.data();
+    return settings as FinanceSettings;
+  } catch (error) {
+    console.error('[Finance] Falha ao carregar configurações financeiras:', error);
+    return null;
+  }
+}
+
+/** Salva as configurações financeiras na coleção privada do ADM. */
+export async function saveCloudFinanceSettings(
+  settings: FinanceSettings
+): Promise<boolean> {
+  if (!isAuthorizedFinanceAdmin() || !settings) return false;
+
+  try {
+    await setDoc(
+      doc(db, FINANCIAL_RECORDS_COLLECTION, FINANCE_SETTINGS_DOC_ID),
+      { recordType: 'finance_settings', ...settings },
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao salvar configurações financeiras:', error);
+    return false;
+  }
+}
 /**
  * Verifica o status da conexão em tempo real com o banco de dados Firebase Firestore
  */
@@ -173,7 +342,7 @@ export async function loadCloudAppSettings(): Promise<{
   updatedBy?: string;
 } | null> {
   try {
-    const docSnap = await getDoc(doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID));
+    const docSnap = await getDocFromServer(doc(db, SETTINGS_COLLECTION, SETTINGS_DOC_ID));
     if (!docSnap.exists()) {
       return null;
     }
@@ -195,7 +364,7 @@ export async function loadCloudAppSettings(): Promise<{
     };
   } catch (err) {
     console.warn('[CloudDatabase] Configurações não encontradas ou erro de leitura:', err);
-    return null;
+    throw err;
   }
 }
 
@@ -430,7 +599,12 @@ export async function syncWithCloudDatabase(): Promise<{
     const localProfiles = Object.values(localProfilesRecord);
 
     // 1. Sincroniza Configurações
-    await saveCloudAppSettings();
+    // Load remote settings before saving, so cloud values are not overwritten.
+    await loadCloudAppSettings();
+    const settingsSaved = await saveCloudAppSettings();
+    if (!settingsSaved) {
+      throw new Error('Unable to safely save application settings.');
+    }
 
     // 2. Busca e Mescla Serviços da Nuvem
     let uploadedCount = 0;

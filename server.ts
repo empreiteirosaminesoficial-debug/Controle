@@ -1,10 +1,12 @@
-import express from 'express';
+import 'dotenv/config';
+﻿import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import sharp from 'sharp';
+import { createDeviceAuthorizationRouter } from './deviceAuthorization';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,8 +19,11 @@ async function startServer() {
 
   app.use(express.json({ limit: '25mb' }));
 
+  // AutorizaÃ§Ã£o e gerenciamento de aparelhos
+  app.use('/api/devices', createDeviceAuthorizationRouter());
+
   // Rotas administrativas validam o ID token diretamente no Firebase Auth.
-  // Nunca confia em e-mail, papel ou UID enviados no corpo da requisição.
+  // Nunca confia em e-mail, papel ou UID enviados no corpo da requisiÃƒÂ§ÃƒÂ£o.
   const firebaseConfigPath = path.resolve(__dirname, 'firebase-applet-config.json');
   let firebaseApiKey = process.env.FIREBASE_API_KEY || '';
   try {
@@ -27,7 +32,7 @@ async function startServer() {
       firebaseApiKey = config.apiKey || '';
     }
   } catch (error) {
-    console.error('[Auth] Não foi possível carregar a configuração pública do Firebase.');
+    console.error('[Auth] NÃƒÂ£o foi possÃƒÂ­vel carregar a configuraÃƒÂ§ÃƒÂ£o pÃƒÂºblica do Firebase.');
   }
 
   const requireAdmin = (req: Request, res: Response, next: NextFunction): void => {
@@ -35,11 +40,11 @@ async function startServer() {
       const authorization = req.headers.authorization || '';
       const tokenMatch = authorization.match(/^Bearer\s+(.+)$/i);
       if (!tokenMatch) {
-        res.status(401).json({ message: 'Autenticação Firebase obrigatória.' });
+        res.status(401).json({ message: 'AutenticaÃƒÂ§ÃƒÂ£o Firebase obrigatÃƒÂ³ria.' });
         return;
       }
       if (!firebaseApiKey) {
-        res.status(503).json({ message: 'Verificação de autenticação indisponível no servidor.' });
+        res.status(503).json({ message: 'VerificaÃƒÂ§ÃƒÂ£o de autenticaÃƒÂ§ÃƒÂ£o indisponÃƒÂ­vel no servidor.' });
         return;
       }
 
@@ -49,21 +54,80 @@ async function startServer() {
         body: JSON.stringify({ idToken: tokenMatch[1] }),
       });
       if (!verifyResponse.ok) {
-        res.status(401).json({ message: 'Sessão Firebase inválida ou expirada.' });
+        res.status(401).json({ message: 'SessÃƒÂ£o Firebase invÃƒÂ¡lida ou expirada.' });
         return;
       }
       const verification = await verifyResponse.json() as { users?: Array<{ email?: string; emailVerified?: boolean }> };
       const verifiedUser = verification.users?.[0];
       if (verifiedUser?.email?.trim().toLowerCase() !== 'empreiteirosaminesoficial@gmail.com' || verifiedUser.emailVerified !== true) {
-        res.status(403).json({ message: 'Apenas o administrador verificado pode executar esta operação.' });
+        res.status(403).json({ message: 'Apenas o administrador verificado pode executar esta operaÃƒÂ§ÃƒÂ£o.' });
         return;
       }
       next();
     })().catch((error) => {
       console.error('[Auth] Falha ao validar token Firebase:', error?.message || 'erro desconhecido');
-      if (!res.headersSent) res.status(503).json({ message: 'Não foi possível validar a sessão no momento.' });
+      if (!res.headersSent) res.status(503).json({ message: 'NÃƒÂ£o foi possÃƒÂ­vel validar a sessÃƒÂ£o no momento.' });
     });
   };
+
+  // Envio de confirma??o pelo Brevo, protegido pela autentica??o administrativa.
+  app.post('/api/admin/send-approval-email', requireAdmin, async (req: Request, res: Response) => {
+    try {
+      const apiKey = process.env.BREVO_API_KEY;
+      if (!apiKey) {
+        return res.status(503).json({ message: 'Chave do Brevo n?o configurada no servidor.' });
+      }
+
+      const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+      const displayName = typeof req.body?.displayName === 'string'
+        ? req.body.displayName.trim().slice(0, 120)
+        : '';
+
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ message: 'Endere?o de e-mail inv?lido.' });
+      }
+
+      const safeName = displayName.replace(/[&<>"]/g, (char) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'
+      }[char] || char));
+
+      const htmlContent = '<div style="font-family:Arial,sans-serif;color:#1f2937;line-height:1.6">' +
+        '<h2 style="color:#166534">Cadastro aprovado!</h2>' +
+        '<p>Ol?' + (safeName ? ' ' + safeName : '') + '!</p>' +
+        '<p>Seu cadastro no sistema <strong>Empreiteiro Samin?s</strong> foi aprovado pelo administrador.</p>' +
+        '<p>Voc? j? pode acessar o sistema utilizando sua conta cadastrada.</p>' +
+        '<p>Atenciosamente,<br><strong>Equipe Empreiteiro Samin?s</strong></p></div>';
+
+      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: {
+          'accept': 'application/json',
+          'api-key': apiKey,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          sender: {
+            name: process.env.BREVO_SENDER_NAME || 'EMPREITEIRO SAMINES',
+            email: process.env.BREVO_SENDER_EMAIL || 'empreiteirosaminesoficial@gmail.com',
+          },
+          to: [{ email, ...(displayName ? { name: displayName } : {}) }],
+          subject: 'Cadastro aprovado - Empreiteiro Samin?s',
+          htmlContent,
+          textContent: 'Seu cadastro no sistema Empreiteiro Samin?s foi aprovado pelo administrador. Voc? j? pode acessar o sistema utilizando sua conta cadastrada.',
+        }),
+      });
+
+      if (!response.ok) {
+        console.error('[Brevo] Falha no envio. HTTP:', response.status);
+        return res.status(502).json({ message: 'O Brevo n?o confirmou o envio do e-mail.' });
+      }
+
+      return res.json({ success: true, message: 'E-mail de confirma??o enviado.' });
+    } catch (error: any) {
+      console.error('[Brevo] Erro no envio:', error?.message || 'erro desconhecido');
+      return res.status(502).json({ message: 'N?o foi poss?vel enviar o e-mail.' });
+    }
+  });
 
   // Helper function to format ISO date YYYY-MM-DD to DD/MM/AAAA
   function formatIsoDateToBr(dateStr?: string): string {
@@ -93,7 +157,7 @@ async function startServer() {
       const clean = rawDoc.replace(/\D/g, '');
 
       if (!clean) {
-        return res.status(400).json({ success: false, message: 'Documento não informado (informe CPF ou CNPJ).' });
+        return res.status(400).json({ success: false, message: 'Documento nÃƒÂ£o informado (informe CPF ou CNPJ).' });
       }
 
       // Check if CNPJ (14 digits)
@@ -181,11 +245,11 @@ async function startServer() {
         return res.status(404).json({
           success: false,
           tipo: 'CNPJ',
-          message: 'CNPJ não encontrado nas fontes públicas consultadas ou serviços temporariamente indisponíveis.',
+          message: 'CNPJ nÃƒÂ£o encontrado nas fontes pÃƒÂºblicas consultadas ou serviÃƒÂ§os temporariamente indisponÃƒÂ­veis.',
         });
       }
 
-      // CPF: valida apenas os dígitos verificadores. Não existe consulta oficial de titularidade/status neste endpoint.
+      // CPF: valida apenas os dÃƒÂ­gitos verificadores. NÃƒÂ£o existe consulta oficial de titularidade/status neste endpoint.
       if (clean.length === 11) {
         let sum = 0;
         for (let i = 0; i < 9; i++) sum += parseInt(clean.charAt(i), 10) * (10 - i);
@@ -200,21 +264,21 @@ async function startServer() {
         const validSecond = digit === parseInt(clean.charAt(10), 10);
 
         if (!validFirst || !validSecond || /^(\d)\1{10}$/.test(clean)) {
-          return res.status(400).json({ success: false, tipo: 'CPF', message: 'CPF inválido: os dígitos verificadores não conferem.' });
+          return res.status(400).json({ success: false, tipo: 'CPF', message: 'CPF invÃƒÂ¡lido: os dÃƒÂ­gitos verificadores nÃƒÂ£o conferem.' });
         }
 
         const regionDigit = parseInt(clean.charAt(8), 10);
         const regionMap: Record<number, { numero: number; nome: string; estados: string[] }> = {
-          1: { numero: 1, nome: '1ª Região Fiscal', estados: ['DF', 'GO', 'MT', 'MS', 'TO'] },
-          2: { numero: 2, nome: '2ª Região Fiscal', estados: ['AC', 'AM', 'AP', 'PA', 'RO', 'RR'] },
-          3: { numero: 3, nome: '3ª Região Fiscal', estados: ['CE', 'MA', 'PI'] },
-          4: { numero: 4, nome: '4ª Região Fiscal', estados: ['AL', 'PB', 'PE', 'RN'] },
-          5: { numero: 5, nome: '5ª Região Fiscal', estados: ['BA', 'SE'] },
-          6: { numero: 6, nome: '6ª Região Fiscal', estados: ['MG'] },
-          7: { numero: 7, nome: '7ª Região Fiscal', estados: ['ES', 'RJ'] },
-          8: { numero: 8, nome: '8ª Região Fiscal', estados: ['SP'] },
-          9: { numero: 9, nome: '9ª Região Fiscal', estados: ['PR', 'SC'] },
-          0: { numero: 10, nome: '10ª Região Fiscal', estados: ['RS'] },
+          1: { numero: 1, nome: '1Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['DF', 'GO', 'MT', 'MS', 'TO'] },
+          2: { numero: 2, nome: '2Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['AC', 'AM', 'AP', 'PA', 'RO', 'RR'] },
+          3: { numero: 3, nome: '3Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['CE', 'MA', 'PI'] },
+          4: { numero: 4, nome: '4Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['AL', 'PB', 'PE', 'RN'] },
+          5: { numero: 5, nome: '5Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['BA', 'SE'] },
+          6: { numero: 6, nome: '6Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['MG'] },
+          7: { numero: 7, nome: '7Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['ES', 'RJ'] },
+          8: { numero: 8, nome: '8Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['SP'] },
+          9: { numero: 9, nome: '9Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['PR', 'SC'] },
+          0: { numero: 10, nome: '10Ã‚Âª RegiÃƒÂ£o Fiscal', estados: ['RS'] },
         };
         const region = regionMap[regionDigit];
         return res.json({
@@ -232,16 +296,16 @@ async function startServer() {
             regiaoFiscalNome: region.nome,
             estadosAbrangidos: region.estados,
             officialLookup: false,
-            situacaoCadastral: 'Não consultada',
-            mensagem: 'Validação matemática dos dígitos. Não houve consulta oficial de titularidade, endereço ou situação cadastral.',
+            situacaoCadastral: 'NÃƒÂ£o consultada',
+            mensagem: 'ValidaÃƒÂ§ÃƒÂ£o matemÃƒÂ¡tica dos dÃƒÂ­gitos. NÃƒÂ£o houve consulta oficial de titularidade, endereÃƒÂ§o ou situaÃƒÂ§ÃƒÂ£o cadastral.',
           },
-          message: 'CPF validado pelos dígitos verificadores. Informe os dados pessoais manualmente ou confira dados históricos locais.',
+          message: 'CPF validado pelos dÃƒÂ­gitos verificadores. Informe os dados pessoais manualmente ou confira dados histÃƒÂ³ricos locais.',
         });
       }
 
       return res.status(400).json({
         success: false,
-        message: 'Documento deve conter 11 dígitos (CPF) ou 14 dígitos (CNPJ).',
+        message: 'Documento deve conter 11 dÃƒÂ­gitos (CPF) ou 14 dÃƒÂ­gitos (CNPJ).',
       });
     } catch (err: any) {
       console.error('Erro na consulta de documento:', err);
@@ -345,7 +409,7 @@ async function startServer() {
     }
   });
 
-  // Web App Manifest com no-cache e injeção de versão de ícones em tempo real
+  // Web App Manifest com no-cache e injeÃƒÂ§ÃƒÂ£o de versÃƒÂ£o de ÃƒÂ­cones em tempo real
   app.get(['/manifest.json', '/manifest.webmanifest'], (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/manifest+json');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -365,12 +429,12 @@ async function startServer() {
         return res.json(manifest);
       }
     } catch (err) {
-      console.warn('Erro ao servir manifest dinâmico:', err);
+      console.warn('Erro ao servir manifest dinÃƒÂ¢mico:', err);
     }
     return res.sendFile(path.resolve(__dirname, 'public', 'manifest.json'));
   });
 
-  // Service Worker sem cache intermediário para permitir atualização imediata do PWA
+  // Service Worker sem cache intermediÃƒÂ¡rio para permitir atualizaÃƒÂ§ÃƒÂ£o imediata do PWA
   app.get('/sw.js', (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/javascript');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -398,7 +462,7 @@ async function startServer() {
     ]);
   });
 
-  // 9. Download completo do código-fonte do PWA em ZIP
+  // 9. Download completo do cÃƒÂ³digo-fonte do PWA em ZIP
   app.get(['/api/download-pwa-zip', '/download-pwa-zip', '/api/download-project-zip'], requireAdmin, (_req: Request, res: Response) => {
     try {
       const zipPath = path.resolve(__dirname, 'public', 'empreiteiro-samines-pwa-codigo-completo.zip');
@@ -424,6 +488,7 @@ async function startServer() {
   } else {
     // Development mode with Vite middleware
     const vite = await createViteServer({
+      configFile: path.resolve(__dirname, 'vite.config.ts'),
       server: { middlewareMode: true },
       appType: 'spa',
     });
@@ -431,7 +496,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Servidor Empreiteiro Saminês rodando na porta ${PORT}`);
+    console.log(`Servidor Empreiteiro SaminÃƒÂªs rodando na porta ${PORT}`);
   });
 }
 

@@ -1,7 +1,7 @@
 ﻿import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import ExcelJS from 'exceljs';
-import { ServiceRecord, StoreProfile } from '../types';
+import { ServiceRecord, StoreProfile, VisitaRecord } from '../types';
 import { formatCurrency, formatDate, getStatusDetails } from './formatters';
 
 export interface ExportFilterOptions {
@@ -17,7 +17,8 @@ export interface ExportFilterOptions {
 export function exportServicesToPdf(
   services: ServiceRecord[],
   stores: StoreProfile[],
-  options: ExportFilterOptions = {}
+  options: ExportFilterOptions = {},
+  visits: VisitaRecord[] = []
 ) {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -157,7 +158,72 @@ export function exportServicesToPdf(
     },
   });
 
-  const filename = `relatorio_servicos_${new Date().toISOString().slice(0, 10)}.pdf`;
+
+  // Detailed visits section
+  const lastTableY = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 54;
+  let visitsTitleY = lastTableY + 12;
+  const pageHeight = doc.internal.pageSize.getHeight();
+
+  if (visitsTitleY > pageHeight - 25) {
+    doc.addPage();
+    visitsTitleY = 20;
+  }
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(16, 85, 54);
+  doc.text('VISITAS', 14, visitsTitleY);
+
+  const purposeLabels: Record<string, string> = {
+    orcamento: 'Or\u00e7amento',
+    vistoria_previa: 'Vistoria pr\u00e9via',
+    acompanhamento: 'Acompanhamento',
+    entrega_tecnica: 'Entrega t\u00e9cnica',
+    emergencial: 'Emergencial'
+  };
+
+  const visitStatusLabels: Record<string, string> = {
+    agendada: 'Agendada',
+    confirmada: 'Confirmada',
+    realizada: 'Realizada',
+    cancelada: 'Cancelada'
+  };
+
+  const visitRows = visits.map((visit, index) => {
+    const visitStore = stores.find((store) => store.id === visit.storeId);
+    return [
+      String(index + 1),
+      (formatDate(visit.date) + ' ' + (visit.time || '')).trim(),
+      visitStore?.nomeFantasia || (visit.storeId ? 'Loja nao encontrada' : 'Nao vinculada'),
+      visit.clientName || '-',
+      purposeLabels[visit.purpose || ''] || visit.purpose || '-',
+      visit.technician || '-',
+      visitStatusLabels[visit.status] || visit.status,
+      visit.estimatedBudgetProposal != null ? formatCurrency(visit.estimatedBudgetProposal) : '-',
+      [visit.address, visit.clientPhone, visit.clientDocument, visit.notes].filter(Boolean).join(' | ') || '-'
+    ];
+  });
+
+  autoTable(doc, {
+    startY: visitsTitleY + 5,
+    head: [['#', 'Data/Hora', 'Loja', 'Cliente', 'Finalidade', 'Tecnico', 'Status', 'Orcamento', 'Detalhes']],
+    body: visitRows,
+    headStyles: {
+      fillColor: [16, 85, 54],
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 7
+    },
+    bodyStyles: {
+      fontSize: 7,
+      textColor: [51, 65, 85],
+      cellPadding: 2
+    },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    margin: { left: 14, right: 14 }
+  });
+
+  const filename = `relatorio_servicos_e_visitas_${new Date().toISOString().slice(0, 10)}.pdf`;
   doc.save(filename);
 }
 
@@ -170,7 +236,8 @@ export function exportServicesToPdf(
 export async function exportServicesToExcel(
   services: ServiceRecord[],
   stores: StoreProfile[],
-  options: ExportFilterOptions = {}
+  options: ExportFilterOptions = {},
+  visits: VisitaRecord[] = []
 ): Promise<void> {
   const wb = new ExcelJS.Workbook();
 
@@ -297,13 +364,69 @@ export async function exportServicesToExcel(
     }))
   );
 
+
+  // Sheet: Detailed Visits
+  const wsVisits = wb.addWorksheet('Visitas');
+
+  wsVisits.columns = [
+    { header: 'N', key: 'numero', width: 7 },
+    { header: 'Data', key: 'data', width: 14 },
+    { header: 'Hora', key: 'hora', width: 10 },
+    { header: 'Loja', key: 'loja', width: 28 },
+    { header: 'Cliente', key: 'cliente', width: 28 },
+    { header: 'CPF / CNPJ', key: 'documento', width: 20 },
+    { header: 'Telefone', key: 'telefone', width: 18 },
+    { header: 'Endereco', key: 'endereco', width: 35 },
+    { header: 'Finalidade', key: 'finalidade', width: 22 },
+    { header: 'Tecnico', key: 'tecnico', width: 22 },
+    { header: 'Status', key: 'status', width: 16 },
+    { header: 'Orcamento proposto (R$)', key: 'orcamento', width: 22 },
+    { header: 'Observacoes', key: 'observacoes', width: 35 }
+  ];
+
+  const visitPurposeLabels: Record<string, string> = {
+    orcamento: 'Or\u00e7amento',
+    vistoria_previa: 'Vistoria pr\u00e9via',
+    acompanhamento: 'Acompanhamento',
+    entrega_tecnica: 'Entrega t\u00e9cnica',
+    emergencial: 'Emergencial'
+  };
+
+  const visitStatusLabels: Record<string, string> = {
+    agendada: 'Agendada',
+    confirmada: 'Confirmada',
+    realizada: 'Realizada',
+    cancelada: 'Cancelada'
+  };
+
+  wsVisits.addRows(
+    visits.map((visit, idx) => {
+      const visitStore = stores.find((store) => store.id === visit.storeId);
+      return {
+        numero: idx + 1,
+        data: formatDate(visit.date),
+        hora: visit.time || '-',
+        loja: visitStore?.nomeFantasia || (visit.storeId ? 'Loja nao encontrada' : 'Nao vinculada'),
+        cliente: visit.clientName || '-',
+        documento: visit.clientDocument || '-',
+        telefone: visit.clientPhone || '-',
+        endereco: visit.address || '-',
+        finalidade: visitPurposeLabels[visit.purpose || ''] || visit.purpose || '-',
+        tecnico: visit.technician || '-',
+        status: visitStatusLabels[visit.status] || visit.status,
+        orcamento: visit.estimatedBudgetProposal ?? 0,
+        observacoes: visit.notes || ''
+      };
+    })
+  );
+
   // Format headers
-  [wsServices, wsSummary, wsStores].forEach((ws) => {
+  [wsServices, wsSummary, wsStores, wsVisits].forEach((ws) => {
     ws.getRow(1).font = { bold: true };
     ws.views = [{ state: 'frozen', ySplit: 1 }];
   });
 
-  const filename = `planilha_servicos_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  const filename = `relatorio_servicos_e_visitas_${new Date().toISOString().slice(0, 10)}.xlsx`;
   const buffer = await wb.xlsx.writeBuffer();
   const bytes = new Uint8Array(buffer);
   const arrayBuffer = bytes.buffer.slice(

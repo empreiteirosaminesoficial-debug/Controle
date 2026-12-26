@@ -6,7 +6,9 @@ import {
   CalendarClock,
   Users,
   Receipt,
+  CreditCard,
   Building2,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { AppPage } from '../types';
 
@@ -65,10 +67,22 @@ export const NAV_ITEMS: NavItemConfig[] = [
     description: 'Cadastro detalhado de clientes, lojas e pessoas físicas (CNPJ e CPF)',
   },
   {
+    id: 'pagamentos',
+    label: 'Pagamentos',
+    icon: CreditCard,
+    description: 'Registro de pagamentos, rateio cronológico e acompanhamento de saldos',
+  },
+  {
     id: 'comprovantes',
     label: 'Comprovantes',
     icon: Receipt,
     description: 'Central de comprovantes de pagamento e fotos de antes/durante/depois das obras',
+  },
+  {
+    id: 'relatorios',
+    label: 'Relatorios',
+    icon: FileSpreadsheet,
+    description: 'Consulta, filtros e exportacao de servicos e visitas',
   },
   {
     id: 'empresa',
@@ -86,7 +100,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
 }) => {
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     // Admin-only pages are completely hidden from the client portal
-    if (isClient && (item.id === 'configuracao' || item.id === 'clientes')) {
+    if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos')) {
       return false;
     }
     return true;

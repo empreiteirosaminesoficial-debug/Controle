@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { onFirebaseAuthStateChanged, auth } from './lib/firebase';
 import { processGoogleAuthUser, executeGoogleLogout } from './utils/googleAuthService';
 import {
@@ -51,7 +51,10 @@ import {
   SyncSettings,
   SyncStatus,
   UserProfile,
-  VisitaRecord
+  VisitaRecord,
+  MaterialPurchaseRecord,
+  FinanceSettings,
+  FinancialPaymentRecord
 } from './types';
 import {
   loadNotifications,
@@ -116,7 +119,10 @@ import {
   listenClientAccessChanges,
   listenClientNotifications,
   listenClientServices,
-  listenClientObras
+  listenClientObras,
+  fetchCloudMaterialPurchases,
+  fetchCloudFinancialPayments,
+  loadCloudFinanceSettings
 } from './utils/cloudDatabase';
 
 // Components
@@ -130,7 +136,6 @@ import { QuickDebitModal } from './components/QuickDebitModal';
 import { QuickPaymentModal } from './components/QuickPaymentModal';
 import { StoreModal } from './components/StoreModal';
 import { PhotoGalleryModal } from './components/PhotoGalleryModal';
-import { ExportModal } from './components/ExportModal';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { ClientNotificationCenterModal } from './components/ClientNotificationCenterModal';
@@ -159,9 +164,11 @@ const ClientesPage = React.lazy(() => import('./components/pages/ClientesPage').
 const ComprovantesPage = React.lazy(() => import('./components/pages/ComprovantesPage').then((m) => ({ default: m.ComprovantesPage })));
 const EmpresaPage = React.lazy(() => import('./components/pages/EmpresaPage').then((m) => ({ default: m.EmpresaPage })));
 const ConfiguracaoPage = React.lazy(() => import('./components/pages/ConfiguracaoPage').then((m) => ({ default: m.ConfiguracaoPage })));
+const RelatoriosPage = React.lazy(() => import('./components/pages/RelatoriosPage').then((m) => ({ default: m.RelatoriosPage })));
 
 import { PlayStoreApkModal } from './components/PlayStoreApkModal';
 import { loadWhatsAppConfig } from './utils/whatsappStorage';
+import { getAppLogoUrl } from './utils/logoManager';
 
 function loadNotifiedVisitRequestIds(): Set<string> {
   try {
@@ -196,7 +203,7 @@ function buildConsolidatedReceipt(
     newRemainingBalance: Math.max(0, totalServiceCharged - totalPaid),
     paymentMethod: uniqueMethods.length === 1 ? uniqueMethods[0] : 'Outro',
     paymentDate: lastPayment?.date || service.paidDate || new Date().toISOString().slice(0, 10),
-    notes: `Comprovante consolidado com histórico de ${paymentHistory.length} parcela(s).`,
+    notes: `Comprovante consolidado com histÃ³rico de ${paymentHistory.length} parcela(s).`,
     generatedAt: new Date().toISOString(),
     generatedBy,
     paymentHistory: [...paymentHistory],
@@ -249,7 +256,7 @@ function finalizePaidServiceRecord(
 
 export default function App() {
   // --- Global App States ---
-  // Dados empresariais só são carregados após o Firebase confirmar o administrador.
+  // Dados empresariais sÃ³ sÃ£o carregados apÃ³s o Firebase confirmar o administrador.
   const [services, setServices] = useState<ServiceRecord[]>([]);
   const [stores, setStores] = useState<StoreProfile[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -264,6 +271,11 @@ export default function App() {
   // --- Obras & Visitas States ---
   const [obras, setObras] = useState<ObraRecord[]>([]);
   const [visitas, setVisitas] = useState<VisitaRecord[]>([]);
+  // Dados financeiros privados: carregados exclusivamente para o ADM.
+  const [materialPurchases, setMaterialPurchases] = useState<MaterialPurchaseRecord[]>([]);
+  const [financialPayments, setFinancialPayments] = useState<FinancialPaymentRecord[]>([]);
+  const [financeSettings, setFinanceSettings] = useState<FinanceSettings | null>(null);
+  const [financeDataLoading, setFinanceDataLoading] = useState(false);
 
   // --- Filter & Search States ---
   const [selectedStoreId, setSelectedStoreId] = useState<string>('todas');
@@ -294,7 +306,6 @@ export default function App() {
   const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
   const [selectedServiceForPhoto, setSelectedServiceForPhoto] = useState<ServiceRecord | null>(null);
 
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isPlayStoreApkModalOpen, setIsPlayStoreApkModalOpen] = useState(false);
   const [isGoogleAuthModalOpen, setIsGoogleAuthModalOpen] = useState(false);
   const [isNotificationModalOpen, setIsNotificationModalOpen] = useState(false);
@@ -330,8 +341,8 @@ export default function App() {
   servicesRef.current = services;
   storesRef.current = stores;
 
-  // A identidade da aplicação é reconstruída exclusivamente pelo observador do Firebase Auth.
-  // Perfis pendentes nunca recebem sessão de aplicação nem acesso aos dados.
+  // A identidade da aplicaÃ§Ã£o Ã© reconstruÃ­da exclusivamente pelo observador do Firebase Auth.
+  // Perfis pendentes nunca recebem sessÃ£o de aplicaÃ§Ã£o nem acesso aos dados.
   useEffect(() => {
     let active = true;
     let authEventId = 0;
@@ -339,8 +350,8 @@ export default function App() {
       if (!active) return;
       const currentEventId = ++authEventId;
 
-      // Revoga imediatamente a sessão anterior enquanto a nova identidade é validada.
-      // Isso impede que uma sessão administrativa continue visível durante a troca de conta.
+      // Revoga imediatamente a sessÃ£o anterior enquanto a nova identidade Ã© validada.
+      // Isso impede que uma sessÃ£o administrativa continue visÃ­vel durante a troca de conta.
       setAuthReady(false);
       setUser(null);
       setServices([]);
@@ -348,6 +359,10 @@ export default function App() {
       setNotifications([]);
       setObras([]);
       setVisitas([]);
+      setMaterialPurchases([]);
+      setFinancialPayments([]);
+      setFinanceSettings(null);
+      setFinanceDataLoading(false);
       setPixConfig(DEFAULT_PIX_CONFIG);
       setSyncLogs([]);
       setCurrentPage('dashboard');
@@ -363,7 +378,6 @@ export default function App() {
       setIsPaymentModalOpen(false);
       setIsStoreModalOpen(false);
       setIsPhotoModalOpen(false);
-      setIsExportModalOpen(false);
       setIsPlayStoreApkModalOpen(false);
       setIsGoogleAuthModalOpen(false);
       setIsNotificationModalOpen(false);
@@ -387,7 +401,7 @@ export default function App() {
         });
         if (!active || currentEventId !== authEventId) return;
         if (result.success && result.profile?.role === 'admin' && result.profile.status === 'active') {
-          // Só após autenticação administrativa confirmada, reabre o cache local do gestor.
+          // SÃ³ apÃ³s autenticaÃ§Ã£o administrativa confirmada, reabre o cache local do gestor.
           setServices(loadServices());
           setStores(loadStores());
           setNotifications(loadNotifications().filter((n) => n.audience === 'admin' && n.type === 'solicitacao_visita'));
@@ -398,7 +412,7 @@ export default function App() {
           setSyncSettings(loadSyncSettings());
           setUser(result.profile);
         } else if (result.success && result.profile?.role === 'client' && result.profile.status === 'active') {
-          // Cliente não reabre cache local: recebe exclusivamente dados remotos dos storeIds aprovados.
+          // Cliente nÃ£o reabre cache local: recebe exclusivamente dados remotos dos storeIds aprovados.
           const clientData = await fetchAuthorizedClientData(result.profile.authorizedStoreIds || []);
           if (!active || currentEventId !== authEventId) return;
           setStores(clientData.stores);
@@ -409,7 +423,7 @@ export default function App() {
           setUser(result.profile);
         }
       } catch (error) {
-        console.error('[Auth] Não foi possível reconstruir a sessão:', error);
+        console.error('[Auth] NÃ£o foi possÃ­vel reconstruir a sessÃ£o:', error);
         if (active && currentEventId === authEventId) setUser(null);
       } finally {
         if (active && currentEventId === authEventId) setAuthReady(true);
@@ -422,8 +436,61 @@ export default function App() {
     };
   }, []);
 
-  // Revogação em tempo real: mudanças no pedido, membership ou estado do estabelecimento
-  // removem imediatamente da memória os dados que deixaram de estar autorizados.
+// Carrega dados financeiros privados somente após confirmar a sessão administrativa.
+  useEffect(() => {
+    if (!authReady || user?.role !== 'admin' || user.status !== 'active' || !user.id) {
+      setMaterialPurchases([]);
+      setFinancialPayments([]);
+      setFinanceSettings(null);
+      setFinanceDataLoading(false);
+      return;
+    }
+
+    const uid = user.id;
+    let active = true;
+    setFinanceDataLoading(true);
+
+    const loadPrivateFinanceData = async () => {
+      try {
+        const [purchases, payments, settings] = await Promise.all([
+          fetchCloudMaterialPurchases(),
+          fetchCloudFinancialPayments(),
+          loadCloudFinanceSettings(),
+        ]);
+
+        // Respostas atrasadas não podem repovoar dados após logout ou troca de conta.
+        if (
+          !active ||
+          auth.currentUser?.uid !== uid ||
+          auth.currentUser?.email?.toLowerCase() !== 'empreiteirosaminesoficial@gmail.com' ||
+          !auth.currentUser?.emailVerified
+        ) return;
+
+        setMaterialPurchases(purchases);
+        setFinancialPayments(payments);
+        setFinanceSettings(settings);
+      } catch (error) {
+        console.error('[Finance] Falha ao carregar dados financeiros privados:', error);
+        if (active && auth.currentUser?.uid === uid) {
+          setMaterialPurchases([]);
+          setFinancialPayments([]);
+          setFinanceSettings(null);
+        }
+      } finally {
+        if (active && auth.currentUser?.uid === uid) {
+          setFinanceDataLoading(false);
+        }
+      }
+    };
+
+    void loadPrivateFinanceData();
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, user?.id, user?.role, user?.status]);
+  // RevogaÃ§Ã£o em tempo real: mudanÃ§as no pedido, membership ou estado do estabelecimento
+  // removem imediatamente da memÃ³ria os dados que deixaram de estar autorizados.
   useEffect(() => {
     if (!authReady || user?.role !== 'client' || !user.id) return;
     const uid = user.id;
@@ -470,11 +537,11 @@ export default function App() {
             ? { ...previous, authorizedStoreIds: validIds }
             : previous);
         } catch (error) {
-          // Falha de servidor/conexão: ocultar dados do cliente até nova confirmação.
+          // Falha de servidor/conexÃ£o: ocultar dados do cliente atÃ© nova confirmaÃ§Ã£o.
           if (active && auth.currentUser?.uid === uid) {
             setServices([]); setStores([]); setNotifications([]); setObras([]); setVisitas([]);
           }
-          console.warn('[ClientAccess] Falha ao atualizar vínculos autorizados; dados ocultados:', error);
+          console.warn('[ClientAccess] Falha ao atualizar vÃ­nculos autorizados; dados ocultados:', error);
         }
       } while (refreshPending && active);
       refreshing = false;
@@ -482,7 +549,11 @@ export default function App() {
 
     const handleOffline = () => {
       if (!active || auth.currentUser?.uid !== uid) return;
-      setServices([]); setStores([]); setNotifications([]); setObras([]); setVisitas([]);
+      setServices([]);
+      setStores([]);
+      setNotifications([]);
+      setObras([]);
+      setVisitas([]);
     };
     const handleOnline = () => { void refreshAuthorization(); };
     window.addEventListener('offline', handleOffline);
@@ -491,7 +562,7 @@ export default function App() {
       currentIds = [...latestIds];
       approvedWithoutStores = approved && currentIds.length === 0;
       if (approvedWithoutStores) {
-        // Perfil aprovado sem loja: manter a sessão, mas limpar e não liberar nenhum dado empresarial.
+        // Perfil aprovado sem loja: manter a sessÃ£o, mas limpar e nÃ£o liberar nenhum dado empresarial.
         setServices([]); setStores([]); setObras([]); setVisitas([]); setNotifications([]);
         setUser((previous) => previous?.id === uid ? { ...previous, status: 'active', authorizedStoreIds: [] } : previous);
         return;
@@ -506,7 +577,7 @@ export default function App() {
     };
   }, [authReady, user?.id, user?.role, user?.authorizedStoreIds]);
 
-  // Clientes recebem somente notificações direcionadas aos CNPJs/estabelecimentos aprovados.
+  // Clientes recebem somente notificaÃ§Ãµes direcionadas aos CNPJs/estabelecimentos aprovados.
   useEffect(() => {
     if (!authReady || user?.role !== 'client' || user.status !== 'active') {
       clientNotificationIdsRef.current = new Set();
@@ -555,7 +626,7 @@ export default function App() {
       if (newest) {
         shownToastNotificationIdsRef.current.add(newest.id);
         setActiveToastNotification(newest);
-        // O som do aplicativo funciona mesmo sem permissão para notificações nativas do navegador.
+        // O som do aplicativo funciona mesmo sem permissÃ£o para notificaÃ§Ãµes nativas do navegador.
         void triggerMobileAndBrowserNotification({
           title: newest.title,
           body: newest.body,
@@ -567,7 +638,7 @@ export default function App() {
     return () => unsubscribe();
   }, [authReady, user?.id, user?.role, user?.status, user?.authorizedStoreIds]);
 
-  // Sincronização inicial e sempre que o usuário conectar/mudar de perfil
+  // SincronizaÃ§Ã£o inicial e sempre que o usuÃ¡rio conectar/mudar de perfil
   useEffect(() => {
     setNotificationPermission(getNotificationPermission());
     if (!authReady || user?.role !== 'admin' || user.status !== 'active') return;
@@ -575,7 +646,7 @@ export default function App() {
     syncStoresWithUserProfiles(stores);
 
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      // 1. Sincroniza dados consolidados com o Firestore (serviços, lojas, perfis, notificações, obras e visitas)
+      // 1. Sincroniza dados consolidados com o Firestore (serviÃ§os, lojas, perfis, notificaÃ§Ãµes, obras e visitas)
       syncWithCloudDatabase().then((res) => {
         if (active && res && res.downloadedCount > 0) {
           setStores(loadStores());
@@ -585,15 +656,15 @@ export default function App() {
           setVisitas(loadVisitas());
         }
       }).catch((err) => {
-        console.warn('Sincronização inicial com Firestore:', err);
+        console.warn('SincronizaÃ§Ã£o inicial com Firestore:', err);
       });
 
-      // 2. Se o usuário estiver logado com o mesmo e-mail, sincroniza o perfil da nuvem imediatamente
+      // 2. Se o usuÃ¡rio estiver logado com o mesmo e-mail, sincroniza o perfil da nuvem imediatamente
       if (user?.email) {
         fetchCloudUserProfileByEmail(user.email).then((cloudProf) => {
           if (!active || !cloudProf) return;
           setUser((prev) => {
-            // A resposta atrasada nunca pode recriar uma sessão depois do logout/troca de conta.
+            // A resposta atrasada nunca pode recriar uma sessÃ£o depois do logout/troca de conta.
             if (!prev || prev.role !== 'admin' || prev.status !== 'active' || prev.email.toLowerCase() !== user.email.toLowerCase()) return prev;
             const hasDiff =
               prev.name !== cloudProf.name ||
@@ -601,7 +672,7 @@ export default function App() {
               prev.phone !== cloudProf.phone ||
               (prev.clientDocuments || []).join(',') !== (cloudProf.clientDocuments || []).join(',');
             if (hasDiff) {
-              // Campos de identidade/autorização (role, status, email e id) vêm somente do Firebase Auth.
+              // Campos de identidade/autorizaÃ§Ã£o (role, status, email e id) vÃªm somente do Firebase Auth.
               const merged = {
                 ...prev,
                 name: cloudProf.name || prev.name,
@@ -621,19 +692,19 @@ export default function App() {
     return () => { active = false; };
   }, [authReady, user?.email, user?.role, user?.status]);
 
-  // Listeners em tempo real do Firebase Firestore (sincronização bidirecional entre dispositivos e contas com o mesmo perfil)
+  // Listeners em tempo real do Firebase Firestore (sincronizaÃ§Ã£o bidirecional entre dispositivos e contas com o mesmo perfil)
   useEffect(() => {
     if (!authReady || user?.role !== 'admin' || user.status !== 'active') return;
     if (typeof navigator === 'undefined' || !navigator.onLine) return;
     let active = true;
 
-    // Notificações em tempo real
+    // NotificaÃ§Ãµes em tempo real
     const unsubNotifs = listenCloudNotifications((cloudNotifs) => {
       if (!active || isRemoteSyncRef.current) return;
       const visitRequestNotifications = (cloudNotifs || []).filter(
         (n) => n.audience === 'admin' && n.type === 'solicitacao_visita'
       );
-      // Remove avisos administrativos antigos/genéricos: o ADM mantém somente pedidos de visita.
+      // Remove avisos administrativos antigos/genÃ©ricos: o ADM mantÃ©m somente pedidos de visita.
       (cloudNotifs || []).filter((n) => n.audience !== 'client' && n.type !== 'solicitacao_visita')
         .forEach((n) => deleteCloudNotification(n.id).catch(() => {}));
       setNotifications((prev) => {
@@ -649,12 +720,12 @@ export default function App() {
       });
     });
 
-    // Serviços em tempo real
+    // ServiÃ§os em tempo real
     const unsubServices = listenCloudServices((cloudServices) => {
       if (!active || isRemoteSyncRef.current) return;
       if (cloudServices && cloudServices.length > 0) {
-        // Migra comprovantes individuais antigos do cache do ADM para o próprio documento do serviço.
-        // A migração é idempotente: usa o ID do comprovante e o vínculo exato do estabelecimento.
+        // Migra comprovantes individuais antigos do cache do ADM para o prÃ³prio documento do serviÃ§o.
+        // A migraÃ§Ã£o Ã© idempotente: usa o ID do comprovante e o vÃ­nculo exato do estabelecimento.
         const legacyReceipts = loadGeneratedReceipts().filter((receipt) => !receipt.isConsolidated);
         const synchronizedServices = cloudServices.map((service) => {
           const legacyForService = legacyReceipts
@@ -692,7 +763,7 @@ export default function App() {
       }
     });
 
-    // Perfis de Usuário em tempo real (mesmo email em outro dispositivo sincroniza na hora)
+    // Perfis de UsuÃ¡rio em tempo real (mesmo email em outro dispositivo sincroniza na hora)
     const unsubProfiles = listenCloudUserProfiles((cloudProfilesMap) => {
       if (!active || isRemoteSyncRef.current || !user?.email) return;
       const emailNorm = user.email.toLowerCase();
@@ -731,7 +802,7 @@ export default function App() {
       }
     });
 
-    // Visitas Técnicas em tempo real
+    // Visitas TÃ©cnicas em tempo real
     const unsubVisitas = listenCloudVisitas((cloudVisitas) => {
       if (!active || isRemoteSyncRef.current) return;
       if (cloudVisitas && cloudVisitas.length > 0) {
@@ -740,11 +811,11 @@ export default function App() {
         cloudVisitas.filter((v) => v.requestedByRole === 'client' && v.requestedByUid && v.status === 'agendada').forEach((v) => {
           if (v.requestViewed || notifiedVisitRequestsRef.current.has(v.id)) return;
           notifiedVisitRequestsRef.current.add(v.id);
-          try { localStorage.setItem('admin_notified_visit_requests_v1', JSON.stringify(Array.from(notifiedVisitRequestsRef.current))); } catch { /* storage indisponível */ }
+          try { localStorage.setItem('admin_notified_visit_requests_v1', JSON.stringify(Array.from(notifiedVisitRequestsRef.current))); } catch { /* storage indisponÃ­vel */ }
           const notification: AppNotification = {
             id: `visit_request_${v.id}`,
-            title: 'Nova solicitação de visita',
-            body: `${v.clientName} solicitou uma visita para ${v.date} às ${v.time}. Aguarda confirmação do administrador.`,
+            title: 'Nova solicitaÃ§Ã£o de visita',
+            body: `${v.clientName} solicitou uma visita para ${v.date} Ã s ${v.time}. Aguarda confirmaÃ§Ã£o do administrador.`,
             type: 'solicitacao_visita',
             timestamp: v.createdAt || new Date().toISOString(),
             read: false,
@@ -752,7 +823,7 @@ export default function App() {
             audience: 'admin',
           };
 
-          // Exibe também a janela central para o ADM quando chega uma nova solicitação.
+          // Exibe tambÃ©m a janela central para o ADM quando chega uma nova solicitaÃ§Ã£o.
           setActiveToastNotification(notification);
 
           setNotifications((prev) => {
@@ -777,7 +848,7 @@ export default function App() {
     };
   }, [authReady, user?.email, user?.role, user?.status]);
 
-  // Clientes recebem serviços, obras/OS e visitas em tempo real, sempre filtrados pelos vínculos aprovados.
+  // Clientes recebem serviÃ§os, obras/OS e visitas em tempo real, sempre filtrados pelos vÃ­nculos aprovados.
   useEffect(() => {
     if (!authReady || user?.role !== 'client' || user.status !== 'active') return;
     const storeIds = user.authorizedStoreIds || [];
@@ -844,7 +915,7 @@ export default function App() {
       setServices(refreshedServices);
       setStores(refreshedStores);
       setNotifications(refreshedNotifs);
-      // A sessão Firebase permanece válida; logout entre abas é propagado pelo Auth observer.
+      // A sessÃ£o Firebase permanece vÃ¡lida; logout entre abas Ã© propagado pelo Auth observer.
       syncStoresWithUserProfiles(refreshedStores);
 
       setSyncStatus('syncing');
@@ -855,10 +926,10 @@ export default function App() {
 
       const updatedLogs = addSyncLog({
         timestamp: new Date().toISOString(),
-        action: 'Sincronização Automática Entre Abas',
+        action: 'SincronizaÃ§Ã£o AutomÃ¡tica Entre Abas',
         itemCount: refreshedServices.length,
         status: 'success',
-        details: `Atualização sincronizada instantaneamente com outra aba (${reason}).`,
+        details: `AtualizaÃ§Ã£o sincronizada instantaneamente com outra aba (${reason}).`,
       });
       setSyncLogs(updatedLogs);
     });
@@ -872,10 +943,10 @@ export default function App() {
       setSyncStatus('syncing');
       const updatedLogs = addSyncLog({
         timestamp: new Date().toISOString(),
-        action: 'Conexão Restaurada',
+        action: 'ConexÃ£o Restaurada',
         itemCount: services.length,
         status: 'success',
-        details: 'Rede restabelecida. Sincronização automática em segundo plano reativada.',
+        details: 'Rede restabelecida. SincronizaÃ§Ã£o automÃ¡tica em segundo plano reativada.',
       });
       setSyncLogs(updatedLogs);
 
@@ -891,7 +962,7 @@ export default function App() {
         action: 'Modo Offline Ativado',
         itemCount: services.length,
         status: 'warning',
-        details: 'Sem conexão com a internet. Todos os novos dados continuam salvos com segurança localmente.',
+        details: 'Sem conexÃ£o com a internet. Todos os novos dados continuam salvos com seguranÃ§a localmente.',
       });
       setSyncLogs(updatedLogs);
     };
@@ -938,7 +1009,7 @@ export default function App() {
 
       const check = checkShouldRunScheduledBackup(currentConfig, new Date());
       if (check.shouldRun) {
-        console.log(`[BackupScheduler] Horário programado atingido (${check.timeStr}). Realizando backup automático no Firebase...`);
+        console.log(`[BackupScheduler] HorÃ¡rio programado atingido (${check.timeStr}). Realizando backup automÃ¡tico no Firebase...`);
         const res = await executeScheduledFirebaseBackup('scheduled', {
           slotKey: check.slotKey,
           timeStr: check.timeStr,
@@ -968,7 +1039,7 @@ export default function App() {
 
     const nextLogs = addSyncLog({
       timestamp: now,
-      action: 'Sincronização Manual Forçada',
+      action: 'SincronizaÃ§Ã£o Manual ForÃ§ada',
       itemCount: latestServices.length,
       status: 'success',
       details: `Todos os ${latestServices.length} registros e ${latestStores.length} lojas foram validados e salvos com sucesso.`,
@@ -995,7 +1066,7 @@ export default function App() {
     setServices(loadServices());
     setStores(loadStores());
     setNotifications(loadNotifications().filter((n) => n.audience === 'admin' && n.type === 'solicitacao_visita'));
-    void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessão Firebase:', error));
+    void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessÃ£o Firebase:', error));
     setUser(null);
   };
 
@@ -1006,8 +1077,8 @@ export default function App() {
     if (granted && user?.role === 'client') {
       setActiveToastNotification({
         id: `permission_${Date.now()}`,
-        title: 'Notificações Ativadas! 🔔',
-        body: 'Você receberá avisos dos serviços, visitas e atualizações dos seus estabelecimentos.',
+        title: 'NotificaÃ§Ãµes Ativadas! ðŸ””',
+        body: 'VocÃª receberÃ¡ avisos dos serviÃ§os, visitas e atualizaÃ§Ãµes dos seus estabelecimentos.',
         type: 'status',
         timestamp: new Date().toISOString(),
         read: false,
@@ -1028,7 +1099,7 @@ export default function App() {
       || (params.serviceId ? services.find((service) => service.id === params.serviceId)?.storeId : undefined);
 
     if (targetStoreId) {
-      // Avisos de serviços/visitas/obras vão exclusivamente para o cliente daquele estabelecimento.
+      // Avisos de serviÃ§os/visitas/obras vÃ£o exclusivamente para o cliente daquele estabelecimento.
       const clientNotification: AppNotification = {
         id: `${notificationId}_client`,
         title: params.title,
@@ -1041,12 +1112,12 @@ export default function App() {
         audience: 'client',
       };
       saveCloudNotification(clientNotification).catch((error) => {
-        console.warn('[Notifications] Não foi possível enviar aviso ao cliente:', error);
+        console.warn('[Notifications] NÃ£o foi possÃ­vel enviar aviso ao cliente:', error);
       });
       return;
     }
 
-    // O histórico administrativo é reservado exclusivamente a novas solicitações de visita do cliente.
+    // O histÃ³rico administrativo Ã© reservado exclusivamente a novas solicitaÃ§Ãµes de visita do cliente.
     return;
   };
 
@@ -1072,7 +1143,7 @@ export default function App() {
 
   // Guard client navigation: clients cannot access configuracao or clientes pages
   useEffect(() => {
-    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes')) {
+    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes' || currentPage === 'pagamentos')) {
       setCurrentPage('dashboard');
     }
   }, [isClient, currentPage]);
@@ -1098,7 +1169,7 @@ export default function App() {
     return visitas.filter((visita) => Boolean(visita.storeId && allowed.has(visita.storeId)));
   }, [visitas, isClient, user?.authorizedStoreIds]);
 
-  // Horários de visualização independentes por usuário e perfil.
+  // HorÃ¡rios de visualizaÃ§Ã£o independentes por usuÃ¡rio e perfil.
   useEffect(() => {
     if (!user?.id) return;
 
@@ -1128,7 +1199,7 @@ export default function App() {
     }
   }, [isClient, user?.id]);
 
-  // Ao entrar na seção, atualiza somente o horário daquela seção.
+  // Ao entrar na seÃ§Ã£o, atualiza somente o horÃ¡rio daquela seÃ§Ã£o.
   useEffect(() => {
     if (!user?.id) return;
 
@@ -1149,7 +1220,7 @@ export default function App() {
       try {
         localStorage.setItem(key, JSON.stringify(next));
       } catch {
-        // Mantém o controle em memória se o armazenamento estiver indisponível.
+        // MantÃ©m o controle em memÃ³ria se o armazenamento estiver indisponÃ­vel.
       }
       return next;
     });
@@ -1227,7 +1298,7 @@ export default function App() {
 
     const totalGross = totalCharged + totalDebits;
     const paidPercentage = totalGross > 0 ? (totalPaid / totalGross) * 100 : 0;
-    // O valor de +38% soma apenas com débito extra/custo (não soma com valor cobrado, total recebido, a receber ou taxa de liquidação)
+    // O valor de +38% soma apenas com dÃ©bito extra/custo (nÃ£o soma com valor cobrado, total recebido, a receber ou taxa de liquidaÃ§Ã£o)
     const totalNotaFiscal = totalDebits * 1.38;
     const totalImpostoNF = totalDebits * 0.38;
 
@@ -1244,7 +1315,7 @@ export default function App() {
     };
   }, [filteredServices]);
 
-  // Lembrete Automático: Serviços com status 'pendente' há mais de 30 dias
+  // Lembrete AutomÃ¡tico: ServiÃ§os com status 'pendente' hÃ¡ mais de 30 dias
   const overduePendingSummary = useMemo(() => {
     return getOverduePendingSummary(userServices, 30);
   }, [userServices]);
@@ -1316,7 +1387,7 @@ export default function App() {
     storeName?: string
   ) => {
     const docLabel = storeCnpj ? ` [${storeCnpj}]` : '';
-    const nameLabel = storeName ? ` • ${storeName}` : '';
+    const nameLabel = storeName ? ` â€¢ ${storeName}` : '';
     const fullDetails = `${details}${docLabel}${nameLabel}`;
 
     const updatedLogs = addSyncLog({
@@ -1372,16 +1443,16 @@ export default function App() {
       saveCloudService(updatedRecord).catch(() => {});
 
       addNotificationRecord({
-        title: 'Serviço Atualizado 📝',
-        body: `O serviço "${updatedRecord.description}" foi atualizado com sucesso e sincronizado.`,
+        title: 'ServiÃ§o Atualizado ðŸ“',
+        body: `O serviÃ§o "${updatedRecord.description}" foi atualizado com sucesso e sincronizado.`,
         type: 'status',
         serviceId: serviceToEdit.id,
         storeId: updatedRecord.storeId,
       });
 
       logAdminActionSync(
-        'Serviço Atualizado',
-        `Serviço "${updatedRecord.description}" alterado com efeito imediato no perfil do cliente`,
+        'ServiÃ§o Atualizado',
+        `ServiÃ§o "${updatedRecord.description}" alterado com efeito imediato no perfil do cliente`,
         updatedRecord.storeCnpj,
         updatedRecord.storeName
       );
@@ -1389,7 +1460,7 @@ export default function App() {
       // Create new service
       const targetStore = stores.find(st => st.id === serviceData.storeId) || stores[0];
       if (!targetStore) {
-        window.alert('Cadastre um estabelecimento antes de criar um serviço.');
+        window.alert('Cadastre um estabelecimento antes de criar um serviÃ§o.');
         return;
       }
       const newId = `serv_${Date.now()}`;
@@ -1399,7 +1470,7 @@ export default function App() {
         storeName: targetStore.nomeFantasia,
         storeCnpj: targetStore.cnpj,
         date: serviceData.date || new Date().toISOString().slice(0, 10),
-        description: serviceData.description || 'Novo Serviço',
+        description: serviceData.description || 'Novo ServiÃ§o',
         category: serviceData.category || 'Geral',
         valueCharged: serviceData.valueCharged || 0,
         valuePaid: serviceData.valuePaid || 0,
@@ -1420,16 +1491,16 @@ export default function App() {
 
       // Native mobile & browser alert
       addNotificationRecord({
-        title: 'Novo Registro de Serviço! 📋',
-        body: `Serviço "${newRecord.description}" (${formatCurrency(newRecord.valueCharged)}) adicionado para ${newRecord.storeName}.`,
+        title: 'Novo Registro de ServiÃ§o! ðŸ“‹',
+        body: `ServiÃ§o "${newRecord.description}" (${formatCurrency(newRecord.valueCharged)}) adicionado para ${newRecord.storeName}.`,
         type: 'novo_servico',
         serviceId: newId,
         storeId: targetStore.id,
       });
 
       logAdminActionSync(
-        'Serviço Cadastrado',
-        `Novo serviço "${newRecord.description}" (${formatCurrency(newRecord.valueCharged)}) vinculado e sincronizado`,
+        'ServiÃ§o Cadastrado',
+        `Novo serviÃ§o "${newRecord.description}" (${formatCurrency(newRecord.valueCharged)}) vinculado e sincronizado`,
         newRecord.storeCnpj,
         newRecord.storeName
       );
@@ -1445,8 +1516,8 @@ export default function App() {
 
     if (target) {
       logAdminActionSync(
-        'Serviço Excluído',
-        `Serviço "${target.description}" removido e sincronizado com o perfil`,
+        'ServiÃ§o ExcluÃ­do',
+        `ServiÃ§o "${target.description}" removido e sincronizado com o perfil`,
         target.storeCnpj,
         target.storeName
       );
@@ -1463,7 +1534,7 @@ export default function App() {
   const handleConfirmDebit = (service: ServiceRecord, additionalDebit: number, reason: string) => {
     if (isClient) return;
     const updatedDebit = (service.valueDebit || 0) + additionalDebit;
-    const noteAppend = reason ? ` [Débito +${formatCurrency(additionalDebit)}: ${reason}]` : '';
+    const noteAppend = reason ? ` [DÃ©bito +${formatCurrency(additionalDebit)}: ${reason}]` : '';
 
     let updatedList = services.map<ServiceRecord>((s) => {
       if (s.id === service.id) {
@@ -1491,16 +1562,16 @@ export default function App() {
 
     // Notification alert
     addNotificationRecord({
-      title: 'Valor de Débito Acrescentado! ⚠️',
-      body: `+${formatCurrency(additionalDebit)} adicionado ao serviço "${service.description}" (${service.storeName}). Motivo: ${reason || 'Custos extras'}.`,
+      title: 'Valor de DÃ©bito Acrescentado! âš ï¸',
+      body: `+${formatCurrency(additionalDebit)} adicionado ao serviÃ§o "${service.description}" (${service.storeName}). Motivo: ${reason || 'Custos extras'}.`,
       type: 'debito',
       serviceId: service.id,
       storeId: service.storeId,
     });
 
     logAdminActionSync(
-      'Débito Acrescentado',
-      `Débito de +${formatCurrency(additionalDebit)} acrescentado ao serviço "${service.description}". Saldo atualizado`,
+      'DÃ©bito Acrescentado',
+      `DÃ©bito de +${formatCurrency(additionalDebit)} acrescentado ao serviÃ§o "${service.description}". Saldo atualizado`,
       service.storeCnpj,
       service.storeName
     );
@@ -1593,7 +1664,7 @@ export default function App() {
     } catch { /* ignora falha visual */ }
 
     addNotificationRecord({
-      title: 'Pagamento Recebido! 💰',
+      title: 'Pagamento Recebido! ðŸ’°',
       body: `Recebido ${formatCurrency(paymentAmount)} via ${method} para "${service.description}" (${service.storeName}). Status: ${isPaidInFull ? 'PAGO' : 'PARCIAL'}.`,
       type: 'pagamento',
       serviceId: service.id,
@@ -1628,8 +1699,8 @@ export default function App() {
       playAppNotificationSound('payment');
       try { confetti({ particleCount: 60, spread: 50, origin: { y: 0.6 } }); } catch { /* ignora */ }
       addNotificationRecord({
-        title: 'Status Alterado: PAGO! ✅',
-        body: `Serviço "${service.description}" marcado como quitado integralmente (${formatCurrency(totalDue)}).`,
+        title: 'Status Alterado: PAGO! âœ…',
+        body: `ServiÃ§o "${service.description}" marcado como quitado integralmente (${formatCurrency(totalDue)}).`,
         type: 'pagamento',
         serviceId: service.id,
         storeId: service.storeId,
@@ -1662,7 +1733,7 @@ export default function App() {
 
     logAdminActionSync(
       'Status Atualizado',
-      `Status do serviço "${service.description}" alterado para "${newStatus.toUpperCase()}"`,
+      `Status do serviÃ§o "${service.description}" alterado para "${newStatus.toUpperCase()}"`,
       service.storeCnpj,
       service.storeName
     );
@@ -1692,12 +1763,12 @@ export default function App() {
     const currentSelected = updatedList.find(s => s.id === serviceId);
     if (currentSelected) {
       setSelectedServiceForPhoto(currentSelected);
-      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar fotos anexadas:', error));
+      saveCloudService(currentSelected).catch((error) => console.warn('[ServiÃ§os] Falha ao sincronizar fotos anexadas:', error));
     }
 
     addNotificationRecord({
-      title: 'Fotos Anexadas ao Serviço 📷',
-      body: `${newPhotos.length} foto(s) anexada(s) com sucesso ao serviço.`,
+      title: 'Fotos Anexadas ao ServiÃ§o ðŸ“·',
+      body: `${newPhotos.length} foto(s) anexada(s) com sucesso ao serviÃ§o.`,
       type: 'status',
       serviceId,
       storeId: currentSelected?.storeId,
@@ -1705,7 +1776,7 @@ export default function App() {
 
     logAdminActionSync(
       'Fotos Sincronizadas',
-      `${newPhotos.length} foto(s) anexada(s) ao serviço "${currentSelected?.description || ''}"`,
+      `${newPhotos.length} foto(s) anexada(s) ao serviÃ§o "${currentSelected?.description || ''}"`,
       currentSelected?.storeCnpj,
       currentSelected?.storeName
     );
@@ -1729,12 +1800,12 @@ export default function App() {
     const currentSelected = updatedList.find(s => s.id === serviceId);
     if (currentSelected) {
       setSelectedServiceForPhoto(currentSelected);
-      saveCloudService(currentSelected).catch((error) => console.warn('[Serviços] Falha ao sincronizar remoção de foto:', error));
+      saveCloudService(currentSelected).catch((error) => console.warn('[ServiÃ§os] Falha ao sincronizar remoÃ§Ã£o de foto:', error));
     }
 
     logAdminActionSync(
       'Foto Removida',
-      `Foto removida do serviço "${currentSelected?.description || ''}"`,
+      `Foto removida do serviÃ§o "${currentSelected?.description || ''}"`,
       currentSelected?.storeCnpj,
       currentSelected?.storeName
     );
@@ -1820,8 +1891,8 @@ export default function App() {
 
       if (storeToSave.status === 'blocked' && existing.status !== 'blocked') {
         addNotificationRecord({
-          title: 'Cliente Bloqueado 🚫',
-          body: `O cliente "${unifiedStore.nomeFantasia}" foi bloqueado pelo administrador. Motivo: ${unifiedStore.blockedReason || 'Suspensão temporária'}.`,
+          title: 'Cliente Bloqueado ðŸš«',
+          body: `O cliente "${unifiedStore.nomeFantasia}" foi bloqueado pelo administrador. Motivo: ${unifiedStore.blockedReason || 'SuspensÃ£o temporÃ¡ria'}.`,
           type: 'aviso',
         });
         logAdminActionSync(
@@ -1832,7 +1903,7 @@ export default function App() {
         );
       } else if (storeToSave.status === 'active' && existing.status === 'blocked') {
         addNotificationRecord({
-          title: 'Cliente Reativado ✅',
+          title: 'Cliente Reativado âœ…',
           body: `O cliente "${unifiedStore.nomeFantasia}" foi reativado com sucesso pelo administrador.`,
           type: 'novo_servico',
           storeId: unifiedStore.id,
@@ -1845,7 +1916,7 @@ export default function App() {
         );
       } else {
         addNotificationRecord({
-          title: 'Cadastro Atualizado com Sucesso! 🔄',
+          title: 'Cadastro Atualizado com Sucesso! ðŸ”„',
           body: `O cadastro do ${unifiedStore.documentType || 'documento'} ${unifiedStore.cnpj} foi atualizado para "${unifiedStore.nomeFantasia}".`,
           type: 'novo_servico',
         });
@@ -1870,7 +1941,7 @@ export default function App() {
       saveCloudStore(newRecord).catch(() => {});
 
       addNotificationRecord({
-        title: `${storeToSave.documentType === 'CPF' ? 'Perfil CPF' : 'Loja CNPJ'} Cadastrado! 🏢`,
+        title: `${storeToSave.documentType === 'CPF' ? 'Perfil CPF' : 'Loja CNPJ'} Cadastrado! ðŸ¢`,
         body: `"${storeToSave.nomeFantasia}" (${storeToSave.cnpj}) cadastrado com sucesso.`,
         type: 'novo_servico',
       });
@@ -1904,8 +1975,8 @@ export default function App() {
     setStores(prev => prev.filter(st => st.id !== storeId));
     deleteCloudStore(storeId).catch(() => {});
 
-    // Preserva serviços, obras, visitas e comprovantes como histórico da loja excluída.
-    // O vínculo continua apontando para o storeId original e nunca é transferido para outra loja.
+    // Preserva serviÃ§os, obras, visitas e comprovantes como histÃ³rico da loja excluÃ­da.
+    // O vÃ­nculo continua apontando para o storeId original e nunca Ã© transferido para outra loja.
 
     if (selectedStoreId === storeId) {
       setSelectedStoreId('todas');
@@ -1913,13 +1984,13 @@ export default function App() {
     if (target) {
       addNotificationRecord({
         title: 'Estabelecimento Removido',
-        body: `O estabelecimento "${target.nomeFantasia}" foi removido. O perfil global e o histórico de serviços, obras e visitas foram preservados.`,
+        body: `O estabelecimento "${target.nomeFantasia}" foi removido. O perfil global e o histÃ³rico de serviÃ§os, obras e visitas foram preservados.`,
         type: 'aviso',
       });
 
       logAdminActionSync(
-        'Cliente Excluído',
-        `Cliente "${target.nomeFantasia}" e todos os seus serviços e valores foram zerados e excluídos`,
+        'Cliente ExcluÃ­do',
+        `Cliente "${target.nomeFantasia}" e todos os seus serviÃ§os e valores foram zerados e excluÃ­dos`,
         target.cnpj,
         target.nomeFantasia
       );
@@ -1930,14 +2001,14 @@ export default function App() {
     setServices([]);
     saveServices([]);
     addNotificationRecord({
-      title: 'Dados Zerados 🧹',
-      body: 'Todos os registros de serviços, valores cobrados, recebidos e débitos foram zerados.',
+      title: 'Dados Zerados ðŸ§¹',
+      body: 'Todos os registros de serviÃ§os, valores cobrados, recebidos e dÃ©bitos foram zerados.',
       type: 'aviso',
     });
 
     logAdminActionSync(
-      'Dados de Serviços Zerados',
-      'Todos os registros de serviços, valores cobrados, recebidos e débitos foram zerados no sistema'
+      'Dados de ServiÃ§os Zerados',
+      'Todos os registros de serviÃ§os, valores cobrados, recebidos e dÃ©bitos foram zerados no sistema'
     );
   };
 
@@ -1960,8 +2031,8 @@ export default function App() {
     saveCloudObra(obra).catch(() => {});
 
     addNotificationRecord({
-      title: 'Obra Atualizada 🏗️',
-      body: `Canteiro "${obra.title}" atualizado com sucesso (${obra.progressPercent}% concluída).`,
+      title: 'Obra Atualizada ðŸ—ï¸',
+      body: `Canteiro "${obra.title}" atualizado com sucesso (${obra.progressPercent}% concluÃ­da).`,
       type: 'status',
       storeId: obra.storeId,
     });
@@ -2010,13 +2081,13 @@ export default function App() {
       visitaAnterior?.requestedByRole === 'client' &&
       visitaAnterior.status === 'agendada';
 
-    // A solicitação administrativa deixa de aparecer quando a visita
-    // sai do estado pendente de confirmação.
+    // A solicitaÃ§Ã£o administrativa deixa de aparecer quando a visita
+    // sai do estado pendente de confirmaÃ§Ã£o.
     if (isClientRequest && visita.status !== 'agendada') {
       const requestNotificationId = `visit_request_${visita.id}`;
 
       deleteCloudNotification(requestNotificationId).catch((error) => {
-        console.warn('[Visitas] Falha ao remover solicitação pendente:', error);
+        console.warn('[Visitas] Falha ao remover solicitaÃ§Ã£o pendente:', error);
       });
 
       setNotifications((prev) => {
@@ -2028,8 +2099,8 @@ export default function App() {
       });
     }
 
-    // Não notifica o cliente ao criar/editar uma visita comum nem ao receber
-    // a solicitação. Só envia aviso quando uma solicitação pendente muda
+    // NÃ£o notifica o cliente ao criar/editar uma visita comum nem ao receber
+    // a solicitaÃ§Ã£o. SÃ³ envia aviso quando uma solicitaÃ§Ã£o pendente muda
     // efetivamente para confirmada ou cancelada.
     const statusFoiAlterado = visitaAnterior?.status !== visita.status;
     const foiConfirmadaOuCancelada =
@@ -2046,10 +2117,10 @@ export default function App() {
       void addNotificationRecord({
         title: confirmada
           ? 'Visita confirmada pelo administrador'
-          : 'Solicitação de visita não aprovada',
+          : 'SolicitaÃ§Ã£o de visita nÃ£o aprovada',
         body: confirmada
-          ? `Sua visita foi confirmada para ${visita.date} às ${visita.time}.`
-          : 'O administrador não confirmou esta solicitação. Entre em contato pelo WhatsApp para mais informações.',
+          ? `Sua visita foi confirmada para ${visita.date} Ã s ${visita.time}.`
+          : 'O administrador nÃ£o confirmou esta solicitaÃ§Ã£o. Entre em contato pelo WhatsApp para mais informaÃ§Ãµes.',
         type: 'status',
         storeId: visita.storeId,
       });
@@ -2061,7 +2132,7 @@ export default function App() {
     const request: VisitaRecord = { ...visita, requestedByUid: user.id, requestedByRole: 'client' };
     const saved = await saveCloudVisita(request);
     if (!saved) {
-      window.alert('Não foi possível enviar sua solicitação. Verifique sua conexão e tente novamente.');
+      window.alert('NÃ£o foi possÃ­vel enviar sua solicitaÃ§Ã£o. Verifique sua conexÃ£o e tente novamente.');
       return false;
     }
     setVisitas((prev) => {
@@ -2069,11 +2140,11 @@ export default function App() {
       saveVisitas(next);
       return next;
     });
-    window.alert('Solicitação enviada ao administrador. Aguarde a confirmação da visita.');
+    window.alert('SolicitaÃ§Ã£o enviada ao administrador. Aguarde a confirmaÃ§Ã£o da visita.');
     return true;
   };
 
-  // Confirma somente o agendamento solicitado pelo cliente; não marca a visita como realizada.
+  // Confirma somente o agendamento solicitado pelo cliente; nÃ£o marca a visita como realizada.
   const handleConfirmVisitFromNotification = async (notification: AppNotification) => {
     if (isClient || notification.type !== 'solicitacao_visita') return;
 
@@ -2082,12 +2153,12 @@ export default function App() {
     );
 
     if (!targetVisit) {
-      window.alert('Não foi possível localizar esta solicitação de visita.');
+      window.alert('NÃ£o foi possÃ­vel localizar esta solicitaÃ§Ã£o de visita.');
       return;
     }
 
     if (targetVisit.requestedByRole !== 'client' || targetVisit.status !== 'agendada') {
-      window.alert('Esta solicitação já foi tratada ou não está mais aguardando confirmação.');
+      window.alert('Esta solicitaÃ§Ã£o jÃ¡ foi tratada ou nÃ£o estÃ¡ mais aguardando confirmaÃ§Ã£o.');
       return;
     }
 
@@ -2101,7 +2172,7 @@ export default function App() {
     try {
       const saved = await saveCloudVisita(confirmedVisit);
       if (!saved) {
-        window.alert('Não foi possível confirmar a visita. Verifique sua conexão e tente novamente.');
+        window.alert('NÃ£o foi possÃ­vel confirmar a visita. Verifique sua conexÃ£o e tente novamente.');
         return;
       }
 
@@ -2115,7 +2186,7 @@ export default function App() {
 
       const requestNotificationId = `visit_request_${confirmedVisit.id}`;
       deleteCloudNotification(requestNotificationId).catch((error) => {
-        console.warn('[Visitas] Falha ao remover solicitação confirmada:', error);
+        console.warn('[Visitas] Falha ao remover solicitaÃ§Ã£o confirmada:', error);
       });
 
       setNotifications((prev) => {
@@ -2124,10 +2195,10 @@ export default function App() {
         return updated;
       });
 
-      // Envia o aviso exclusivamente ao cliente vinculado à loja da visita.
+      // Envia o aviso exclusivamente ao cliente vinculado Ã  loja da visita.
       await addNotificationRecord({
         title: 'Visita confirmada pelo administrador',
-        body: `Sua visita foi confirmada para ${confirmedVisit.date} às ${confirmedVisit.time}.`,
+        body: `Sua visita foi confirmada para ${confirmedVisit.date} Ã s ${confirmedVisit.time}.`,
         type: 'status',
         storeId: confirmedVisit.storeId,
       });
@@ -2254,7 +2325,7 @@ export default function App() {
       }
     });
 
-    // Lembrete Diário: Confirmação de backup manual no Firestore
+    // Lembrete DiÃ¡rio: ConfirmaÃ§Ã£o de backup manual no Firestore
     checkAndTriggerDailyBackupReminder({
       user,
       onNewNotification: (newNotif) => {
@@ -2263,16 +2334,16 @@ export default function App() {
     });
   }, [user]);
 
-  // Aguarda o Firebase confirmar a identidade antes de renderizar qualquer área protegida.
+  // Aguarda o Firebase confirmar a identidade antes de renderizar qualquer Ã¡rea protegida.
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600">
-        Verificando sessão segura...
+        Verificando sessÃ£o segura...
       </div>
     );
   }
 
-  // Somente o observador Firebase pode restaurar a sessão administrativa.
+  // Somente o observador Firebase pode restaurar a sessÃ£o administrativa.
   if (!user) {
     return <AuthGate onLogin={(loggedInUser) => {
       const currentFirebaseUser = auth.currentUser;
@@ -2287,7 +2358,7 @@ export default function App() {
     if (sameVerifiedIdentity && validAdmin) {
       setUser(loggedInUser);
     } else if (sameVerifiedIdentity && validClient) {
-      // Evita exibir uma sessão cliente vazia enquanto a carga filtrada por storeId termina.
+      // Evita exibir uma sessÃ£o cliente vazia enquanto a carga filtrada por storeId termina.
       void fetchAuthorizedClientData(loggedInUser.authorizedStoreIds || []).then((clientData) => {
         if (auth.currentUser?.uid !== loggedInUser.id) return;
         setStores(clientData.stores);
@@ -2301,6 +2372,25 @@ export default function App() {
     }} stores={stores} />;
   }
 
+  // Tela offline exclusiva do cliente. O ADM mantém o comportamento normal.
+  if (user?.role === 'admin' && syncStatus === 'offline') {
+    return (
+      <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-white px-6 text-center">
+        <img
+          src={getAppLogoUrl()}
+          alt="Logo"
+          className="mb-8 max-h-36 max-w-[220px] object-contain"
+        />
+        <p className="text-lg font-semibold text-slate-800">
+          Sem conexão com a internet
+        </p>
+        <p className="mt-2 text-sm text-slate-500">
+          Última atualização salva
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[100dvh] w-full max-w-full bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-emerald-700 selection:text-white safe-padding-bottom">
       {/* Google PWA Install Banner & Status */}
@@ -2311,7 +2401,7 @@ export default function App() {
         user={user}
         onLogout={() => {
           logoutUser();
-          void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessão Firebase:', error));
+          void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessÃ£o Firebase:', error));
           setUser(null);
         }}
         stores={visibleStores}
@@ -2325,7 +2415,7 @@ export default function App() {
         onOpenFirebaseBackupSchedule={() => setIsFirebaseBackupModalOpen(true)}
         onOpenNewService={handleOpenNewService}
         onOpenStoresModal={() => setIsStoreModalOpen(true)}
-        onOpenExportModal={() => setIsExportModalOpen(true)}
+        onOpenExportModal={() => setCurrentPage('relatorios')}
         onOpenPlayStoreApk={() => setIsPlayStoreApkModalOpen(true)}
         onOpenGoogleAuth={() => setIsGoogleAuthModalOpen(true)}
         onOpenNotifications={() => { setIsNotificationModalOpen(true); if (isClient) handleMarkClientNotificationsAsRead(); else handleMarkAllNotificationsAsRead(); }}
@@ -2368,7 +2458,7 @@ export default function App() {
                 <div>
                   <h3 className="font-bold text-amber-900 text-sm">Nenhum estabelecimento ou CNPJ/CPF vinculado ainda</h3>
                   <p className="text-xs text-amber-700 mt-1 max-w-2xl leading-relaxed">
-                    Para visualizar os relatórios, solicite ao gestor o vínculo do estabelecimento à sua conta Google ({user.email}). O acesso só é liberado após aprovação individual; informar CPF/CNPJ não concede autorização.
+                    Para visualizar os relatÃ³rios, solicite ao gestor o vÃ­nculo do estabelecimento Ã  sua conta Google ({user.email}). O acesso sÃ³ Ã© liberado apÃ³s aprovaÃ§Ã£o individual; informar CPF/CNPJ nÃ£o concede autorizaÃ§Ã£o.
                   </p>
                 </div>
               </div>
@@ -2378,7 +2468,7 @@ export default function App() {
               <div className="flex items-center gap-2.5 font-medium flex-wrap">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
                 <span>
-                  Portal do Cliente: <strong>{user.name}</strong> ({user.email}) • Exibindo <strong>{visibleStores.length} loja(s)/obra(s)</strong> {user.clientDocument ? `[${formatDocument(user.clientDocument)}]` : ''}
+                  Portal do Cliente: <strong>{user.name}</strong> ({user.email}) â€¢ Exibindo <strong>{visibleStores.length} loja(s)/obra(s)</strong> {user.clientDocument ? `[${formatDocument(user.clientDocument)}]` : ''}
                 </span>
                 <span className="bg-emerald-200/80 text-emerald-900 text-[10px] font-extrabold px-2 py-0.5 rounded-full flex items-center gap-1">
                   <CheckCircle2 className="w-3 h-3 text-emerald-700" />
@@ -2407,7 +2497,7 @@ export default function App() {
         {/* ================= PAGE 1: DASHBOARD ================= */}
         {currentPage === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Lembrete Automático no Dashboard: Notificação Visual Sutil para Serviços Pendentes > 30 dias */}
+            {/* Lembrete AutomÃ¡tico no Dashboard: NotificaÃ§Ã£o Visual Sutil para ServiÃ§os Pendentes > 30 dias */}
             <OverduePendingReminder
               overdueSummary={overduePendingSummary}
               onFilterPending={() => {
@@ -2437,7 +2527,7 @@ export default function App() {
               stores={visibleStores}
             />
 
-            {/* Redundância Google Drive: Backup Diário dos Clientes às 04:00 AM */}
+            {/* RedundÃ¢ncia Google Drive: Backup DiÃ¡rio dos Clientes Ã s 04:00 AM */}
             {isClient && user && (
               <ClientGoogleDriveBackupCard
                 user={user}
@@ -2489,7 +2579,7 @@ export default function App() {
                               obra.status === 'planejamento' ? 'bg-amber-100 text-amber-800' :
                               'bg-rose-100 text-rose-800'
                             }`}>
-                              {obra.progressPercent}% concluída
+                              {obra.progressPercent}% concluÃ­da
                             </span>
                           </div>
                           <div className="w-full bg-slate-200 rounded-full h-1.5 mt-2 overflow-hidden">
@@ -2527,8 +2617,8 @@ export default function App() {
                         <CalendarClock className="w-5 h-5 text-purple-600" />
                       </div>
                       <div>
-                        <h3 className="font-extrabold text-slate-900 text-sm">Próximas Visitas Técnicas</h3>
-                        <p className="text-xs text-slate-500">Agendamentos de medição, vistorias e orçamentos</p>
+                        <h3 className="font-extrabold text-slate-900 text-sm">PrÃ³ximas Visitas TÃ©cnicas</h3>
+                        <p className="text-xs text-slate-500">Agendamentos de mediÃ§Ã£o, vistorias e orÃ§amentos</p>
                       </div>
                     </div>
                     <button
@@ -2543,7 +2633,7 @@ export default function App() {
 
                   {visitas.length === 0 ? (
                     <div className="py-8 text-center text-slate-400 text-xs">
-                      Nenhuma visita técnica agendada.
+                      Nenhuma visita tÃ©cnica agendada.
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -2551,11 +2641,11 @@ export default function App() {
                         <div key={visita.id} className="p-3 bg-slate-50 hover:bg-slate-100/80 rounded-xl border border-slate-200/70 transition flex items-center justify-between gap-3">
                           <div className="min-w-0">
                             <h4 className="font-bold text-xs text-slate-900 truncate">{visita.clientName}</h4>
-                            <p className="text-[11px] text-slate-500 truncate">{visita.address || 'Endereço a confirmar'}</p>
+                            <p className="text-[11px] text-slate-500 truncate">{visita.address || 'EndereÃ§o a confirmar'}</p>
                             <span className="text-[10px] text-purple-700 font-semibold bg-purple-100/80 px-2 py-0.5 rounded-full inline-block mt-1">
-                              {visita.purpose === 'orcamento' ? 'Orçamento' :
-                               visita.purpose === 'vistoria_previa' ? 'Vistoria Prévia' :
-                               visita.purpose === 'entrega_tecnica' ? 'Entrega Técnica' :
+                              {visita.purpose === 'orcamento' ? 'OrÃ§amento' :
+                               visita.purpose === 'vistoria_previa' ? 'Vistoria PrÃ©via' :
+                               visita.purpose === 'entrega_tecnica' ? 'Entrega TÃ©cnica' :
                                visita.purpose === 'emergencial' ? 'Emergencial' : 'Acompanhamento'}
                             </span>
                           </div>
@@ -2581,7 +2671,7 @@ export default function App() {
             </div>
 
 
-            {/* Quick access to Serviços table */}
+            {/* Quick access to ServiÃ§os table */}
             <div className="bg-sky-50 border border-sky-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
@@ -2589,10 +2679,10 @@ export default function App() {
                 </div>
                 <div>
                   <h4 className="font-extrabold text-sky-950 text-sm">
-                    Gestão Completa de Lançamentos & Serviços ({filteredServices.length})
+                    GestÃ£o Completa de LanÃ§amentos & ServiÃ§os ({filteredServices.length})
                   </h4>
                   <p className="text-xs text-sky-700">
-                    Acesse a tabela operacional com filtros por status, datas, abatimento de débitos e anexos fotográficos.
+                    Acesse a tabela operacional com filtros por status, datas, abatimento de dÃ©bitos e anexos fotogrÃ¡ficos.
                   </p>
                 </div>
               </div>
@@ -2601,7 +2691,7 @@ export default function App() {
                 onClick={() => setCurrentPage('servicos')}
                 className="px-4 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shrink-0 transition cursor-pointer shadow-xs"
               >
-                <span>Abrir Página de Serviços</span>
+                <span>Abrir PÃ¡gina de ServiÃ§os</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -2611,7 +2701,7 @@ export default function App() {
         {/* ================= PAGE 2: OBRAS ================= */}
         {currentPage === 'obras' && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <ObrasPage
               obras={userObras}
               onSaveObra={handleSaveObra}
@@ -2624,7 +2714,7 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= PAGE 3: SERVIÇOS ================= */}
+        {/* ================= PAGE 3: SERVIÃ‡OS ================= */}
         {currentPage === 'servicos' && (
           <div className="space-y-5 animate-in fade-in duration-200">
             {/* Top Control Strip */}
@@ -2633,11 +2723,11 @@ export default function App() {
                 {isClient && (
                   <div className="flex items-center gap-2 px-3 py-1.5 bg-sky-50 border border-sky-200 rounded-xl text-sky-950 text-xs font-bold shadow-2xs">
                     <ClipboardList className="w-4 h-4 text-sky-600" />
-                    <span>Serviços Executados ({filteredServices.length})</span>
+                    <span>ServiÃ§os Executados ({filteredServices.length})</span>
                   </div>
                 )}
 
-                {/* Botões para exibir em: Detalhes, Lista, Calendario (apenas ícones) */}
+                {/* BotÃµes para exibir em: Detalhes, Lista, Calendario (apenas Ã­cones) */}
                 <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shadow-2xs">
                   <button
                     type="button"
@@ -2675,8 +2765,8 @@ export default function App() {
                         ? 'bg-sky-600 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
                     }`}
-                    title="Exibir em modo Calendário (Grade mensal com dias)"
-                    aria-label="Exibir em modo Calendário"
+                    title="Exibir em modo CalendÃ¡rio (Grade mensal com dias)"
+                    aria-label="Exibir em modo CalendÃ¡rio"
                   >
                     <CalendarDays className="w-4 h-4" />
                   </button>
@@ -2693,7 +2783,7 @@ export default function App() {
                     <option value="todos">Todos os Status</option>
                     <option value="pago">Pago</option>
                     <option value="pendente">Pendente</option>
-                    <option value="pendente_30d">⏳ Pendente (&gt; 30 dias)</option>
+                    <option value="pendente_30d">â³ Pendente (&gt; 30 dias)</option>
                     <option value="parcial">Parcial</option>
                     <option value="atrasado">Em Atraso</option>
                     <option value="cancelado">Cancelado</option>
@@ -2713,28 +2803,28 @@ export default function App() {
                 )}
 
 
-                {/* Botões de Ação Administrativa (Gestão) */}
+                {/* BotÃµes de AÃ§Ã£o Administrativa (GestÃ£o) */}
                 {!isClient && (
                   <>
-                    {/* Botão de Novo serviço */}
+                    {/* BotÃ£o de Novo serviÃ§o */}
                     <button
                       type="button"
                       id="btn-servicos-cadastrar-novo"
                       onClick={() => handleOpenNewService()}
                       className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs ml-auto"
-                      title="Novo serviço"
+                      title="Novo serviÃ§o"
                     >
                       <PlusCircle className="w-4 h-4 text-white" />
-                      <span>Novo serviço</span>
+                      <span>Novo serviÃ§o</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setStatusFilter('pago')}
                       className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shadow-xs"
-                      title="Exibir somente serviços quitados"
+                      title="Exibir somente serviÃ§os quitados"
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>Serviços já pagos</span>
+                      <span>ServiÃ§os jÃ¡ pagos</span>
                     </button>
                   </>
                 )}
@@ -2776,7 +2866,7 @@ export default function App() {
         {/* ================= PAGE 4: VISITAS ================= */}
         {currentPage === 'visitas' && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <VisitasPage
               visitas={userVisitas}
               onSaveVisita={handleSaveVisita}
@@ -2789,10 +2879,10 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= PAGE 5: CLIENTES (Apenas Gestão) ================= */}
+        {/* ================= PAGE 5: CLIENTES (Apenas GestÃ£o) ================= */}
         {currentPage === 'clientes' && !isClient && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <ClientesPage
               stores={visibleStores}
               services={services}
@@ -2809,7 +2899,7 @@ export default function App() {
         {/* ================= PAGE 6: COMPROVANTES ================= */}
         {currentPage === 'comprovantes' && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <ComprovantesPage
               services={userServices}
               stores={visibleStores}
@@ -2826,7 +2916,7 @@ export default function App() {
         {/* ================= PAGE 7: NOSSA EMPRESA ================= */}
         {currentPage === 'empresa' && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <EmpresaPage
               pixConfig={pixConfig}
               onUpdatePixConfig={handleUpdatePixConfig}
@@ -2838,10 +2928,10 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= PAGE 8: CONFIGURAÇÃO (Apenas Gestão) ================= */}
+        {/* ================= PAGE 8: CONFIGURAÃ‡ÃƒO (Apenas GestÃ£o) ================= */}
         {currentPage === 'configuracao' && !isClient && (
           <div className="animate-in fade-in duration-200">
-            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando página...</div>}>
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <ConfiguracaoPage
               user={user}
               servicesCount={userServices.length}
@@ -2861,14 +2951,28 @@ export default function App() {
           </div>
         )}
 
+        {/* PAGINA DE RELATORIOS */}
+        {currentPage === 'relatorios' && (
+          <div className="animate-in fade-in duration-200">
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando relatorios...</div>}>
+              <RelatoriosPage
+                services={userServices}
+                visits={userVisitas}
+                stores={visibleStores}
+                initialStoreFilter={selectedStoreId}
+                isClient={isClient}
+              />
+            </React.Suspense>
+          </div>
+        )}
       </main>
 
-      {/* Botão flutuante: contato direto com o WhatsApp oficial, sem API */}
+      {/* BotÃ£o flutuante: contato direto com o WhatsApp oficial, sem API */}
       <a
         href="https://wa.me/556131421406"
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Falar com Empreiteiro Saminês pelo WhatsApp"
+        aria-label="Falar com Empreiteiro SaminÃªs pelo WhatsApp"
         title="Fale conosco pelo WhatsApp"
         className="fixed bottom-5 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] text-white shadow-xl ring-4 ring-white/80 transition hover:scale-105 hover:bg-[#1ebe5d] focus:outline-none focus:ring-4 focus:ring-emerald-300"
       >
@@ -2883,11 +2987,11 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="font-semibold text-slate-700">Sistema Online & Sincronizado</span>
-            <span className="text-slate-400">•</span>
+            <span className="text-slate-400">â€¢</span>
             <span>Conta: {user.email}</span>
           </div>
           <p className="text-slate-400 text-[11px]">
-            Empreiteiro Saminês • Suporte a PWA, Notificações Mobile & Exportação PDF/Excel
+            Empreiteiro SaminÃªs â€¢ Suporte a PWA, NotificaÃ§Ãµes Mobile & ExportaÃ§Ã£o PDF/Excel
           </p>
         </div>
       </footer>
@@ -2948,14 +3052,6 @@ export default function App() {
         readOnly={isClient}
       />
 
-      {/* 6. Export to PDF or Excel Modal */}
-      <ExportModal
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        services={userServices}
-        stores={visibleStores}
-      />
-
       {/* 6.1 Play Store & APK Generation Modal */}
       <PlayStoreApkModal
         isOpen={isPlayStoreApkModalOpen && !isClient}
@@ -2975,13 +3071,13 @@ export default function App() {
         onPageChange={setCurrentPage}
         onLogout={() => {
           logoutUser();
-          void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessão Firebase:', error));
+          void executeGoogleLogout().catch((error) => console.warn('[Auth] Falha ao encerrar sessÃ£o Firebase:', error));
           setUser(null);
           setIsGoogleAuthModalOpen(false);
         }}
       />
 
-      {/* Central de notificações do cliente: histórico próprio, sem controles administrativos */}
+      {/* Central de notificaÃ§Ãµes do cliente: histÃ³rico prÃ³prio, sem controles administrativos */}
       {isClient && <ClientNotificationCenterModal
         isOpen={isNotificationModalOpen}
         onClose={() => setIsNotificationModalOpen(false)}
@@ -2989,7 +3085,7 @@ export default function App() {
         onMarkAllAsRead={handleMarkClientNotificationsAsRead}
       />}
 
-      {/* 8. Mobile & Browser Notification Center Modal (apenas gestão/admin) */}
+      {/* 8. Mobile & Browser Notification Center Modal (apenas gestÃ£o/admin) */}
       {!isClient && (
         <NotificationCenterModal
           isOpen={isNotificationModalOpen && !isClient}
@@ -3031,7 +3127,7 @@ export default function App() {
         initialTab={backupScheduleTab}
       />
 
-      {/* 11. Modal para Gerar Comprovante com Valor Recebido e Notificação ao Cliente */}
+      {/* 11. Modal para Gerar Comprovante com Valor Recebido e NotificaÃ§Ã£o ao Cliente */}
       <GenerateReceiptModal
         isOpen={isGenerateReceiptModalOpen && !isClient}
         onClose={() => {
@@ -3061,9 +3157,9 @@ export default function App() {
             saveServices(next);
             return next;
           });
-          saveCloudService(serviceToSave).catch((error) => console.warn('[Comprovantes] Falha ao sincronizar serviço com comprovante:', error));
+          saveCloudService(serviceToSave).catch((error) => console.warn('[Comprovantes] Falha ao sincronizar serviÃ§o com comprovante:', error));
 
-          // Na quitação, envia o consolidado com todas as parcelas; em pagamentos parciais, envia o recibo da parcela.
+          // Na quitaÃ§Ã£o, envia o consolidado com todas as parcelas; em pagamentos parciais, envia o recibo da parcela.
           const receiptToNotify = serviceToSave.consolidatedReceipt || receipt;
           const clientNotif = createClientReceiptNotification({ receipt: receiptToNotify, store: targetStore });
           const targetedClientNotification: AppNotification = {
@@ -3086,7 +3182,7 @@ export default function App() {
       />
 
 
-      {/* Janela central de notificação */}
+      {/* Janela central de notificaÃ§Ã£o */}
       <InAppNotificationToast
         notification={activeToastNotification}
         onDismiss={() => setActiveToastNotification(null)}
@@ -3100,3 +3196,5 @@ export default function App() {
     </div>
   );
 }
+
+

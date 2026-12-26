@@ -106,7 +106,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="font-extrabold text-slate-900 text-base leading-tight tracking-tight">Empreiteiro Saminês</span>
                 {user?.role === 'client' ? (
                   <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider">
                     Portal do Cliente
@@ -159,6 +158,15 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <Users className="w-4 h-4 text-sky-600 shrink-0" />
               </button>
             )}
+            <button
+              onClick={onOpenExportModal}
+              title="Gerar relatorio completo de servicos e visitas"
+              aria-label="Relatorio"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>{'Relat\u00f3rio'}</span>
+            </button>
           </div>
 
           {/* Action Buttons */}
@@ -262,7 +270,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <select
             value={selectedStoreId}
             onChange={(e) => onSelectStore(e.target.value)}
-            className="w-full bg-slate-100 border border-slate-300 text-slate-800 text-xs rounded-lg px-2 py-1.5 font-medium truncate"
+            className="flex-1 min-w-0 bg-slate-100 border border-slate-300 text-slate-800 text-xs rounded-lg px-2 py-1.5 font-medium truncate"
           >
             <option value="todas">
               {user?.role === 'client' ? 'Minhas Lojas / Estabelecimentos' : 'Todas as Lojas / Clientes'}
@@ -273,6 +281,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            onClick={onOpenExportModal}
+            aria-label="Abrir relatorios"
+            title="Abrir relatorios"
+            className="inline-flex shrink-0 items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            Relatorios
+          </button>
         </div>
       </div>
     </header>

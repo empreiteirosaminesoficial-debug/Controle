@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 :root {
   --sat: env(safe-area-inset-top, 0px);
@@ -31,7 +31,7 @@ body {
   padding-right: var(--sar);
 }
 
-/* Utilitários de Safe Area e Adaptação a Telas */
+/* UtilitÃ¡rios de Safe Area e AdaptaÃ§Ã£o a Telas */
 .safe-padding-bottom {
   padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 1.25rem));
 }
@@ -48,3 +48,4 @@ img, video, canvas {
   max-width: 100%;
   height: auto;
 }
+
