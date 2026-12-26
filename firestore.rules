@@ -127,6 +127,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
           && request.resource.data.read is bool);
     }
+    // Dados financeiros internos: somente a conta ADM verificada pode consultar ou alterar.
+    match /financialRecords/{recordId} { allow read, write: if isAdmin(); }
     match /storage_backups/{id} { allow read, write: if isAdmin(); }
     match /test/{id} { allow read, write: if isAdmin(); }
   }
