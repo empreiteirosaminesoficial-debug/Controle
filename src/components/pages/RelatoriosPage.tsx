@@ -56,14 +56,15 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
 
   const toggleStore = (storeId: string) => {
     setSelectedStoreIds((current) => {
+      // Lista vazia representa "todas"; ao desmarcar uma loja, mantém as demais.
       const base = current.length === 0 || current.length >= stores.length
-        ? []
+        ? stores.map((store) => store.id)
         : current;
       const next = base.includes(storeId)
         ? base.filter((id) => id !== storeId)
         : [...base, storeId];
 
-      return next.length === 0 || next.length >= stores.length ? [] : next;
+      return next.length === stores.length ? [] : next;
     });
   };
 
