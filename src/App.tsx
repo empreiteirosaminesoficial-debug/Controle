@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { onFirebaseAuthStateChanged, auth } from './lib/firebase';
 import { processGoogleAuthUser, executeGoogleLogout } from './utils/googleAuthService';
+import { checkCurrentDevice, registerCurrentDevice } from './utils/deviceAuthorizationClient';
 import {
   PlusCircle,
   Building2,
@@ -263,6 +264,7 @@ export default function App() {
   const notifiedVisitRequestsRef = useRef<Set<string>>(loadNotifiedVisitRequestIds());
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [deviceAuthorizationError, setDeviceAuthorizationError] = useState('');
   const [pixConfig, setPixConfig] = useState<MondayPixReminderConfig>(DEFAULT_PIX_CONFIG);
 
   // --- Active Page Navigation State ---
@@ -353,6 +355,7 @@ export default function App() {
       // Revoga imediatamente a sessÃ£o anterior enquanto a nova identidade Ã© validada.
       // Isso impede que uma sessÃ£o administrativa continue visÃ­vel durante a troca de conta.
       setAuthReady(false);
+      setDeviceAuthorizationError('');
       setUser(null);
       setServices([]);
       setStores([]);
@@ -400,6 +403,35 @@ export default function App() {
           emailVerified: firebaseUser.emailVerified,
         });
         if (!active || currentEventId !== authEventId) return;
+
+        // Quando a API estiver configurada, exige autorização do aparelho antes de abrir qualquer perfil.
+        // Sem VITE_DEVICE_API_URL, o controle permanece desativado sem bloquear o acesso existente.
+        const isApprovedProfile = result.success &&
+          result.profile?.status === 'active' &&
+          (result.profile.role === 'admin' || result.profile.role === 'client');
+        if (isApprovedProfile) {
+          const deviceCheck = await checkCurrentDevice();
+          if (!active || currentEventId !== authEventId) return;
+
+          if (deviceCheck.configured) {
+            let deviceAuthorization = deviceCheck;
+            if (!deviceCheck.authorized && deviceCheck.code === 'DEVICE_NOT_AUTHORIZED') {
+              deviceAuthorization = await registerCurrentDevice();
+              if (!active || currentEventId !== authEventId) return;
+            }
+
+            if (!deviceAuthorization.authorized) {
+              setDeviceAuthorizationError(
+                deviceAuthorization.message ||
+                'Este aparelho não está autorizado. Solicite ao administrador a liberação de um dispositivo.'
+              );
+              setUser(null);
+              setAuthReady(true);
+              return;
+            }
+          }
+        }
+
         if (result.success && result.profile?.role === 'admin' && result.profile.status === 'active') {
           // SÃ³ apÃ³s autenticaÃ§Ã£o administrativa confirmada, reabre o cache local do gestor.
           setServices(loadServices());
@@ -2344,6 +2376,28 @@ export default function App() {
   }
 
   // Somente o observador Firebase pode restaurar a sessÃ£o administrativa.
+  if (deviceAuthorizationError) {
+    return (
+      <div className="min-h-[100dvh] flex items-center justify-center bg-slate-50 px-5">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+          <Smartphone className="mx-auto mb-3 h-10 w-10 text-amber-600" />
+          <h1 className="text-lg font-extrabold text-slate-900">Aparelho não autorizado</h1>
+          <p className="mt-2 text-sm text-slate-600">{deviceAuthorizationError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setDeviceAuthorizationError('');
+              void executeGoogleLogout().catch((error) => console.warn('[Dispositivos] Falha ao sair:', error));
+            }}
+            className="mt-5 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white"
+          >
+            Sair da conta
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!user) {
     return <AuthGate onLogin={(loggedInUser) => {
       const currentFirebaseUser = auth.currentUser;
