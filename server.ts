@@ -70,12 +70,12 @@ async function startServer() {
     });
   };
 
-  // Envio de confirma??o pelo Brevo, protegido pela autentica??o administrativa.
+  // Envio de confirmação pelo Brevo, protegido pela autentica??o administrativa.
   app.post('/api/admin/send-approval-email', requireAdmin, async (req: Request, res: Response) => {
     try {
       const apiKey = process.env.BREVO_API_KEY;
       if (!apiKey) {
-        return res.status(503).json({ message: 'Chave do Brevo n?o configurada no servidor.' });
+        return res.status(503).json({ message: 'Chave do Brevo não configurada no servidor.' });
       }
 
       const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
@@ -84,7 +84,7 @@ async function startServer() {
         : '';
 
       if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ message: 'Endere?o de e-mail inv?lido.' });
+        return res.status(400).json({ message: 'Endereço de e-mail inválido.' });
       }
 
       const safeName = displayName.replace(/[&<>"]/g, (char) => ({
@@ -93,10 +93,10 @@ async function startServer() {
 
       const htmlContent = '<div style="font-family:Arial,sans-serif;color:#1f2937;line-height:1.6">' +
         '<h2 style="color:#166534">Cadastro aprovado!</h2>' +
-        '<p>Ol?' + (safeName ? ' ' + safeName : '') + '!</p>' +
-        '<p>Seu cadastro no sistema <strong>Empreiteiro Samin?s</strong> foi aprovado pelo administrador.</p>' +
-        '<p>Voc? j? pode acessar o sistema utilizando sua conta cadastrada.</p>' +
-        '<p>Atenciosamente,<br><strong>Equipe Empreiteiro Samin?s</strong></p></div>';
+        '<p>Olá' + (safeName ? ' ' + safeName : '') + '!</p>' +
+        '<p>Seu cadastro no sistema <strong>Empreiteiro Saminês</strong> foi aprovado pelo administrador.</p>' +
+        '<p>Você já pode acessar o sistema utilizando sua conta cadastrada.</p>' +
+        '<p>Atenciosamente,<br><strong>Equipe Empreiteiro Saminês</strong></p></div>';
 
       const response = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
@@ -111,21 +111,21 @@ async function startServer() {
             email: process.env.BREVO_SENDER_EMAIL || 'empreiteirosaminesoficial@gmail.com',
           },
           to: [{ email, ...(displayName ? { name: displayName } : {}) }],
-          subject: 'Cadastro aprovado - Empreiteiro Samin?s',
+          subject: 'Cadastro aprovado - Empreiteiro Saminês',
           htmlContent,
-          textContent: 'Seu cadastro no sistema Empreiteiro Samin?s foi aprovado pelo administrador. Voc? j? pode acessar o sistema utilizando sua conta cadastrada.',
+          textContent: 'Seu cadastro no sistema Empreiteiro Saminês foi aprovado pelo administrador. Você já pode acessar o sistema utilizando sua conta cadastrada.',
         }),
       });
 
       if (!response.ok) {
         console.error('[Brevo] Falha no envio. HTTP:', response.status);
-        return res.status(502).json({ message: 'O Brevo n?o confirmou o envio do e-mail.' });
+        return res.status(502).json({ message: 'O Brevo não confirmou o envio do e-mail.' });
       }
 
-      return res.json({ success: true, message: 'E-mail de confirma??o enviado.' });
+      return res.json({ success: true, message: 'E-mail de confirmação enviado.' });
     } catch (error: any) {
       console.error('[Brevo] Erro no envio:', error?.message || 'erro desconhecido');
-      return res.status(502).json({ message: 'N?o foi poss?vel enviar o e-mail.' });
+      return res.status(502).json({ message: 'Não foi possível enviar o e-mail.' });
     }
   });
 
