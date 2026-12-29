@@ -29,6 +29,7 @@ interface FinanceiroPageProps {
   payments: FinancialPaymentRecord[];
   settings: FinanceSettings | null;
   loading: boolean;
+  loadError?: string | null;
 }
 
 interface ServiceBalanceRow {
@@ -54,17 +55,18 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
   payments,
   settings,
   loading,
+  loadError = null,
 }) => {
   const [storeFilter, setStoreFilter] = useState('todas');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [activeSection, setActiveSection] = useState<'resumo' | 'receber' | 'materiais'>('resumo');
 
-  const effectiveSettings: FinanceSettings = settings ?? {
+  const effectiveSettings = useMemo<FinanceSettings>(() => settings ?? {
     enabled: false,
     ratePercent: 38,
     intervalDays: 30,
-  };
+  }, [settings]);
 
   const filteredServices = useMemo(() => services.filter((service) => {
     if (storeFilter !== 'todas' && service.storeId !== storeFilter) return false;
@@ -263,6 +265,17 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-10 text-sm text-slate-500">
           <RefreshCw className="h-4 w-4 animate-spin" /> Carregando registros financeiros privados...
         </div>
+      ) : loadError ? (
+        <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <h2 className="font-extrabold">Não foi possível carregar os dados financeiros</h2>
+              <p className="mt-1 text-xs leading-relaxed">O painel não exibirá valores zerados como se não houvesse movimentações. Verifique a conexão e as permissões do Firestore antes de utilizar os indicadores.</p>
+              <p className="mt-2 break-words text-xs font-semibold">Detalhe: {loadError}</p>
+            </div>
+          </div>
+        </section>
       ) : (
         <>
           {balanceRows.some((row) => row.calculationError) && (
