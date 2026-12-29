@@ -35,6 +35,7 @@ export interface FinanceSettings {
   enabled: boolean;
   ratePercent: number;
   intervalDays: number;
+  activationDate?: string;
   updatedAt?: string;
   updatedBy?: string;
 }

@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { onFirebaseAuthStateChanged, auth } from './lib/firebase';
 import { processGoogleAuthUser, executeGoogleLogout } from './utils/googleAuthService';
 import { checkCurrentDevice, registerCurrentDevice } from './utils/deviceAuthorizationClient';
@@ -55,7 +55,8 @@ import {
   VisitaRecord,
   MaterialPurchaseRecord,
   FinanceSettings,
-  FinancialPaymentRecord
+  FinancialPaymentRecord,
+  PaymentAllocationRecord
 } from './types';
 import {
   loadNotifications,
@@ -123,8 +124,15 @@ import {
   listenClientObras,
   fetchCloudMaterialPurchases,
   fetchCloudFinancialPayments,
-  loadCloudFinanceSettings
+  loadCloudFinanceSettings,
+  saveCloudFinancialPayment,
+  saveCloudFinanceSettings
 } from './utils/cloudDatabase';
+import {
+  allocateLaborPayment,
+  allocateMaterialPayment,
+  calculateServiceFinancialBalance
+} from './utils/financeCalculations';
 
 // Components
 import { Navbar } from './components/Navbar';
@@ -301,6 +309,20 @@ export default function App() {
 
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [selectedServiceForPayment, setSelectedServiceForPayment] = useState<ServiceRecord | null>(null);
+  const selectedPaymentFinancialBalance = useMemo(() => {
+    if (!selectedServiceForPayment) return null;
+    const settings: FinanceSettings = financeSettings ?? {
+      enabled: false, ratePercent: 38, intervalDays: 30
+    };
+    try {
+      return calculateServiceFinancialBalance(
+        selectedServiceForPayment, materialPurchases, financialPayments, settings
+      );
+    } catch (error) {
+      console.error('[Finance] Falha ao calcular saldo para pagamento:', error);
+      return null;
+    }
+  }, [selectedServiceForPayment, materialPurchases, financialPayments, financeSettings]);
 
   const [isStoreModalOpen, setIsStoreModalOpen] = useState(false);
   const [storeToEditFromClientPage, setStoreToEditFromClientPage] = useState<StoreProfile | null>(null);
@@ -1616,104 +1638,157 @@ export default function App() {
     setIsPaymentModalOpen(true);
   };
 
-  const handleConfirmPayment = (
+  const handleConfirmPayment = async (
     service: ServiceRecord,
-    paymentAmount: number,
+    laborAmount: number,
+    materialAmount: number,
     method: PaymentMethod,
     paymentDate: string
-  ) => {
-    if (isClient) return;
+  ): Promise<boolean> => {
+    if (isClient || !user?.id || !auth.currentUser?.emailVerified) return false;
+
     const now = new Date().toISOString();
-    const newPaidTotal = (service.valuePaid || 0) + paymentAmount;
-    const totalDue = (service.valueCharged || 0) + (service.valueDebit || 0);
-    const isPaidInFull = newPaidTotal >= totalDue;
-    const priorHistory: PaymentInstallment[] = service.paymentHistory?.length
-      ? [...service.paymentHistory]
-      : (service.valuePaid || 0) > 0
-        ? [{ id: `pay_legacy_${service.id}`, amount: service.valuePaid, method: service.paymentMethod || 'Outro', date: service.paidDate || service.date, recordedAt: service.updatedAt || service.createdAt }]
-        : [];
-    const newPayment: PaymentInstallment = {
-      id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      amount: paymentAmount,
-      method,
-      date: paymentDate,
-      recordedAt: now,
-    };
-    const paymentHistory: PaymentInstallment[] = [...priorHistory, newPayment];
-    const targetStoreForPayment = stores.find((store) => store.id === service.storeId);
-    const paymentReceipt: GeneratedReceipt = {
-      id: `receipt_payment_${newPayment.id}`,
-      receiptNumber: generateReceiptNumber(),
-      serviceId: service.id,
-      serviceDescription: service.description,
-      storeId: service.storeId,
-      storeName: service.storeName,
-      storeCnpj: service.storeCnpj,
-      clientOwnerEmail: targetStoreForPayment?.ownerEmail || targetStoreForPayment?.email || '',
-      amountReceived: paymentAmount,
-      totalServiceCharged: totalDue,
-      totalServicePaidBefore: service.valuePaid || 0,
-      newRemainingBalance: Math.max(0, totalDue - newPaidTotal),
-      paymentMethod: method,
-      paymentDate,
-      notes: `Recibo do pagamento registrado na parcela ${paymentHistory.length}.`,
-      generatedAt: now,
-      generatedBy: user?.email || 'Administrador',
-      paymentHistory: [...paymentHistory],
-    };
-    saveNewGeneratedReceipt(paymentReceipt);
-
-    let updatedRecord: ServiceRecord = {
-      ...service,
-      valuePaid: newPaidTotal,
-      paymentStatus: isPaidInFull ? 'pago' : 'parcial',
-      paymentMethod: method,
-      paidDate: isPaidInFull ? paymentDate : service.paidDate,
-      paymentHistory,
-      receipts: [...(service.receipts || []).filter((receipt) => receipt.id !== paymentReceipt.id), paymentReceipt],
-      updatedAt: now,
+    const paymentId = `finpay_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const settings: FinanceSettings = financeSettings ?? {
+      enabled: false, ratePercent: 38, intervalDays: 30
     };
 
-    if (isPaidInFull && (!service.consolidatedReceipt || Math.abs(service.consolidatedReceipt.totalServiceCharged - totalDue) >= 0.01 || (service.consolidatedReceipt.paymentHistory?.length || 0) !== paymentHistory.length)) {
-      const targetStore = stores.find((store) => store.id === service.storeId);
-      const consolidatedReceipt = buildConsolidatedReceipt(updatedRecord, paymentHistory, user?.email || 'Administrador', targetStore);
-      updatedRecord = { ...updatedRecord, consolidatedReceipt };
-      saveNewGeneratedReceipt(consolidatedReceipt);
-      const receiptNotification = createClientReceiptNotification({ receipt: consolidatedReceipt, store: targetStore });
-      saveCloudNotification({ ...receiptNotification, storeId: service.storeId, audience: 'client' }).catch((error) => {
-        console.warn('[Comprovantes] Falha ao enviar comprovante consolidado ao cliente:', error);
-      });
-    }
-
-    const updatedList = services.map((item) => item.id === service.id ? updatedRecord : item);
-    setServices(updatedList);
-    saveServices(updatedList);
-    saveCloudService(updatedRecord).catch(() => {});
-    playAppNotificationSound('payment');
-
+    let financialRecordPersisted = false;
     try {
-      confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } });
-    } catch { /* ignora falha visual */ }
+      const allocations: PaymentAllocationRecord[] = [];
+      if (laborAmount > 0) {
+        allocations.push(...allocateLaborPayment({
+          paymentId, amount: laborAmount, service, payments: financialPayments
+        }));
+      }
+      if (materialAmount > 0) {
+        allocations.push(...allocateMaterialPayment({
+          paymentId, amount: materialAmount, service, purchases: materialPurchases,
+          payments: financialPayments, settings, asOfDate: now
+        }));
+      }
 
-    addNotificationRecord({
-      title: 'Pagamento Recebido! ðŸ’°',
-      body: `Recebido ${formatCurrency(paymentAmount)} via ${method} para "${service.description}" (${service.storeName}). Status: ${isPaidInFull ? 'PAGO' : 'PARCIAL'}.`,
-      type: 'pagamento',
-      serviceId: service.id,
-      storeId: service.storeId,
-    });
+      const totalReceived = Math.round((laborAmount + materialAmount) * 100) / 100;
+      if (totalReceived <= 0 || allocations.length === 0) return false;
 
-    logAdminActionSync(
-      'Pagamento Confirmado',
-      `Recebido ${formatCurrency(paymentAmount)} via ${method} para "${service.description}". Status: ${isPaidInFull ? 'PAGO' : 'PARCIAL'}`,
-      service.storeCnpj,
-      service.storeName
-    );
+      const financialPayment: FinancialPaymentRecord = {
+        id: paymentId, storeId: service.storeId, amount: totalReceived, method,
+        date: paymentDate, recordedAt: now, allocations
+      };
+
+      // Persistência privada primeiro: a UI só confirma depois do retorno positivo do Firestore.
+      const updatedPayments = [...financialPayments, financialPayment];
+      const updatedBalance = calculateServiceFinancialBalance(
+        service, materialPurchases, updatedPayments, settings, now
+      );
+      const saved = await saveCloudFinancialPayment(financialPayment);
+      if (!saved) return false;
+      financialRecordPersisted = true;
+      setFinancialPayments(updatedPayments);
+      const isPaidInFull = updatedBalance.totalDue <= 0.009;
+      const priorHistory: PaymentInstallment[] = service.paymentHistory?.length
+        ? [...service.paymentHistory]
+        : (service.valuePaid || 0) > 0
+          ? [{ id: `pay_legacy_${service.id}`, amount: service.valuePaid, method: service.paymentMethod || 'Outro', date: service.paidDate || service.date, recordedAt: service.updatedAt || service.createdAt }]
+          : [];
+      const newPayment: PaymentInstallment = {
+        id: paymentId, amount: totalReceived, method, date: paymentDate, recordedAt: now
+      };
+      const paymentHistory = [...priorHistory, newPayment];
+      const totalFinancialCharged = updatedBalance.laborTotal + updatedBalance.materialTotal;
+      const targetStore = stores.find(store => store.id === service.storeId);
+      const paymentReceipt: GeneratedReceipt = {
+        id: `receipt_payment_${paymentId}`, receiptNumber: generateReceiptNumber(),
+        serviceId: service.id, serviceDescription: service.description,
+        storeId: service.storeId, storeName: service.storeName, storeCnpj: service.storeCnpj,
+        clientOwnerEmail: targetStore?.ownerEmail || targetStore?.email || '',
+        amountReceived: totalReceived, totalServiceCharged: totalFinancialCharged,
+        totalServicePaidBefore: Math.max(0, totalFinancialCharged - updatedBalance.totalDue - totalReceived),
+        newRemainingBalance: updatedBalance.totalDue, paymentMethod: method,
+        paymentDate, notes: 'Recibo de pagamento com valores separados por categoria.',
+        generatedAt: now, generatedBy: user.email || 'Administrador', paymentHistory
+      };
+      saveNewGeneratedReceipt(paymentReceipt);
+
+      let updatedRecord: ServiceRecord = {
+        ...service, valuePaid: (service.valuePaid || 0) + totalReceived,
+        paymentStatus: isPaidInFull ? 'pago' : 'parcial', paymentMethod: method,
+        paidDate: isPaidInFull ? paymentDate : service.paidDate, paymentHistory,
+        receipts: [...(service.receipts || []), paymentReceipt], updatedAt: now
+      };
+      if (isPaidInFull) {
+        const methods = [...new Set(paymentHistory.map(item => item.method))];
+        const consolidatedReceipt: GeneratedReceipt = {
+          id: `receipt_consolidated_${service.id}_${paymentId}`,
+          receiptNumber: generateReceiptNumber(), serviceId: service.id,
+          serviceDescription: service.description, storeId: service.storeId,
+          storeName: service.storeName, storeCnpj: service.storeCnpj,
+          clientOwnerEmail: targetStore?.ownerEmail || targetStore?.email || '',
+          amountReceived: totalFinancialCharged, totalServiceCharged: totalFinancialCharged,
+          totalServicePaidBefore: 0, newRemainingBalance: 0,
+          paymentMethod: methods.length === 1 ? methods[0] : 'Outro',
+          paymentDate, notes: 'Comprovante consolidado de quitação com rateio financeiro por categoria.',
+          generatedAt: now, generatedBy: user.email || 'Administrador',
+          paymentHistory, isConsolidated: true
+        };
+        updatedRecord = { ...updatedRecord, consolidatedReceipt };
+        saveNewGeneratedReceipt(consolidatedReceipt);
+        const receiptNotification = createClientReceiptNotification({ receipt: consolidatedReceipt, store: targetStore });
+        saveCloudNotification({ ...receiptNotification, storeId: service.storeId, audience: 'client' }).catch(error => {
+          console.warn('[Comprovantes] Falha ao enviar comprovante consolidado ao cliente:', error);
+        });
+      }
+      setServices(current => current.map(item => item.id === service.id ? updatedRecord : item));
+      saveServices(services.map(item => item.id === service.id ? updatedRecord : item));
+      const serviceSaved = await saveCloudService(updatedRecord);
+      if (!serviceSaved) {
+        console.warn('[Pagamento] Pagamento financeiro foi salvo, mas a atualização complementar do serviço não confirmou.');
+      }
+
+      playAppNotificationSound('payment');
+      try { confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } }); } catch { /* ignora falha visual */ }
+      addNotificationRecord({
+        title: 'Pagamento Recebido!',
+        body: `Recebido ${formatCurrency(totalReceived)} (${formatCurrency(laborAmount)} mão de obra + ${formatCurrency(materialAmount)} materiais) via ${method} para "${service.description}".`,
+        type: 'pagamento', serviceId: service.id, storeId: service.storeId
+      });
+      logAdminActionSync(
+        'Pagamento Confirmado',
+        `Recebido ${formatCurrency(totalReceived)}: ${formatCurrency(laborAmount)} mão de obra e ${formatCurrency(materialAmount)} materiais.`,
+        service.storeCnpj, service.storeName
+      );
+      return true;
+    } catch (error) {
+      console.error('[Pagamento] Falha ao registrar pagamento financeiro:', error);
+      // Evita induzir o usuário a repetir um recebimento que já foi persistido.
+      return financialRecordPersisted;
+    }
+  };
+
+  const handleSaveFinanceSettings = async (enabled: boolean, ratePercent: number, intervalDays: number): Promise<boolean> => {
+    if (isClient || !auth.currentUser?.emailVerified || auth.currentUser.email?.toLowerCase() !== 'empreiteirosaminesoficial@gmail.com') return false;
+    if (!Number.isFinite(ratePercent) || ratePercent < 0 || !Number.isFinite(intervalDays) || intervalDays <= 0) return false;
+    const now = new Date().toISOString();
+    const nextSettings: FinanceSettings = {
+      enabled, ratePercent, intervalDays,
+      activationDate: enabled && !financeSettings?.enabled
+        ? now
+        : (financeSettings?.activationDate || (enabled ? now : undefined)),
+      updatedAt: now, updatedBy: user?.email || undefined
+    };
+    const saved = await saveCloudFinanceSettings(nextSettings);
+    if (saved) setFinanceSettings(nextSettings);
+    return saved;
   };
 
   // --- Handlers: Status Dropdown Quick Change ---
   const handleStatusChange = (service: ServiceRecord, newStatus: PaymentStatus) => {
     if (isClient) return;
+    // Quitação agora exige rateio financeiro explícito por categoria.
+    if (newStatus === 'pago') {
+      handleOpenPaymentModal(service);
+      return;
+    }
     const now = new Date().toISOString();
     const today = now.slice(0, 10);
     const totalDue = (service.valueCharged || 0) + (service.valueDebit || 0);
@@ -2988,6 +3063,8 @@ export default function App() {
             <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
               <ConfiguracaoPage
               user={user}
+              financeSettings={financeSettings}
+              onSaveFinanceSettings={handleSaveFinanceSettings}
               servicesCount={userServices.length}
               storesCount={visibleStores.length}
               onOpenFirebaseBackupSchedule={(tab) => {
@@ -3080,6 +3157,8 @@ export default function App() {
         isOpen={isPaymentModalOpen && !isClient}
         onClose={() => setIsPaymentModalOpen(false)}
         service={selectedServiceForPayment}
+        financialBalance={selectedPaymentFinancialBalance ?? undefined}
+        isLoading={financeDataLoading}
         onConfirm={handleConfirmPayment}
       />
 

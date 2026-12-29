@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Wrench,
   Database,
@@ -16,7 +16,7 @@ import {
   Archive,
   Download
 } from 'lucide-react';
-import { UserProfile } from '../../types';
+import { FinanceSettings, UserProfile } from '../../types';
 import { DashboardBackupScheduleCard } from '../DashboardBackupScheduleCard';
 import { SecurityStatusCard } from '../SecurityStatusCard';
 import { PwaIconUpdateModal } from '../pwa/PwaIconUpdateModal';
@@ -31,6 +31,8 @@ interface ConfiguracaoPageProps {
   onOpenPlayStoreModal: () => void;
   onOpenGoogleAuth?: () => void;
   onBackupConfirmed?: () => void;
+  financeSettings?: FinanceSettings | null;
+  onSaveFinanceSettings?: (enabled: boolean, ratePercent: number, intervalDays: number) => Promise<boolean>;
 }
 
 export const ConfiguracaoPage: React.FC<ConfiguracaoPageProps> = ({
@@ -42,9 +44,30 @@ export const ConfiguracaoPage: React.FC<ConfiguracaoPageProps> = ({
   onOpenPlayStoreModal,
   onOpenGoogleAuth,
   onBackupConfirmed,
+  financeSettings,
+  onSaveFinanceSettings,
 }) => {
   const [isPwaUpdateModalOpen, setIsPwaUpdateModalOpen] = useState(false);
+  const [financeEnabled, setFinanceEnabled] = useState(Boolean(financeSettings?.enabled));
+  const [financeRate, setFinanceRate] = useState(String(financeSettings?.ratePercent ?? 38));
+  const [financeInterval, setFinanceInterval] = useState(String(financeSettings?.intervalDays ?? 30));
+  const [financeSaving, setFinanceSaving] = useState(false);
+  const [financeMessage, setFinanceMessage] = useState('');
   const { logoUrl } = useAppLogo();
+  useEffect(() => {
+    setFinanceEnabled(Boolean(financeSettings?.enabled));
+    setFinanceRate(String(financeSettings?.ratePercent ?? 38));
+    setFinanceInterval(String(financeSettings?.intervalDays ?? 30));
+  }, [financeSettings]);
+  const saveFinance = async () => {
+    if (!onSaveFinanceSettings) return;
+    setFinanceSaving(true); setFinanceMessage('');
+    try {
+      const ok = await onSaveFinanceSettings(financeEnabled, Number(financeRate), Number(financeInterval));
+      setFinanceMessage(ok ? 'Configuração financeira salva.' : 'Não foi possível salvar. Verifique a conexão e a conta ADM.');
+    } catch { setFinanceMessage('Falha ao salvar a configuração financeira.'); }
+    finally { setFinanceSaving(false); }
+  };
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* 0. SEÇÃO PRINCIPAL: DADOS DO MEU PERFIL OFICIAL */}
@@ -114,6 +137,31 @@ export const ConfiguracaoPage: React.FC<ConfiguracaoPageProps> = ({
           )}
         </div>
       </div>
+
+      {user.role === 'admin' && onSaveFinanceSettings && (
+        <section className="bg-white border border-amber-300 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4">
+          <div>
+            <h3 className="text-sm font-black text-slate-900">Juros compostos de materiais</h3>
+            <p className="text-xs text-slate-500 mt-1">Configuração interna do ADM. Débitos antigos permanecem sem juros automáticos; compras anteriores iniciam a contagem na ativação.</p>
+          </div>
+          <label className="flex items-center gap-3 text-sm font-bold text-slate-700">
+            <input type="checkbox" checked={financeEnabled} onChange={e => setFinanceEnabled(e.target.checked)} />
+            Ativar juros sobre compras de materiais pendentes
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="text-xs font-semibold text-slate-600">Percentual por período (%)
+              <input type="number" min="0" step="0.01" value={financeRate} onChange={e => setFinanceRate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">Intervalo (dias)
+              <input type="number" min="1" step="1" value={financeInterval} onChange={e => setFinanceInterval(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm" />
+            </label>
+          </div>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <button type="button" onClick={saveFinance} disabled={financeSaving || !Number.isFinite(Number(financeRate)) || Number(financeRate) < 0 || !Number.isInteger(Number(financeInterval)) || Number(financeInterval) <= 0} className="px-4 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold disabled:opacity-50">{financeSaving ? 'Salvando...' : 'Salvar configuração financeira'}</button>
+            {financeMessage && <span className="text-xs text-slate-600">{financeMessage}</span>}
+          </div>
+        </section>
+      )}
 
       {/* Header da Página de Configuração */}
       <div className="bg-white border border-slate-200 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
