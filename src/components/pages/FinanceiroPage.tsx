@@ -36,6 +36,7 @@ interface ServiceBalanceRow {
   laborPending: number;
   materialPending: number;
   totalPending: number;
+  calculationError?: boolean;
 }
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -95,6 +96,7 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
         laborPending: 0,
         materialPending: 0,
         totalPending: 0,
+        calculationError: true,
       };
     }
   }), [filteredServices, purchases, payments, effectiveSettings]);
@@ -263,6 +265,12 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
         </div>
       ) : (
         <>
+          {balanceRows.some((row) => row.calculationError) && (
+            <section role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+              <p className="font-extrabold">Atenção: cálculo financeiro incompleto</p>
+              <p className="mt-1 text-xs leading-relaxed">{balanceRows.filter((row) => row.calculationError).length} serviço(s) não puderam ser calculados. Esses registros foram excluídos dos totais para evitar valores incorretos. Confira os dados e o console antes de usar estes indicadores como fechamento financeiro.</p>
+            </section>
+          )}
           <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {currencyCard('A receber — total', totals.totalPending, 'Saldo calculado por categoria e por serviço', <ArrowDownRight className="h-5 w-5"/>, 'amber')}
             {currencyCard('Entradas registradas', receivedInPeriod, 'Pagamentos financeiros no período selecionado', <ArrowUpRight className="h-5 w-5"/>, 'green')}
