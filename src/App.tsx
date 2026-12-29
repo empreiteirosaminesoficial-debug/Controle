@@ -174,6 +174,7 @@ const ComprovantesPage = React.lazy(() => import('./components/pages/Comprovante
 const EmpresaPage = React.lazy(() => import('./components/pages/EmpresaPage').then((m) => ({ default: m.EmpresaPage })));
 const ConfiguracaoPage = React.lazy(() => import('./components/pages/ConfiguracaoPage').then((m) => ({ default: m.ConfiguracaoPage })));
 const RelatoriosPage = React.lazy(() => import('./components/pages/RelatoriosPage').then((m) => ({ default: m.RelatoriosPage })));
+const FinanceiroPage = React.lazy(() => import('./components/pages/FinanceiroPage').then((m) => ({ default: m.FinanceiroPage })));
 
 import { PlayStoreApkModal } from './components/PlayStoreApkModal';
 import { loadWhatsAppConfig } from './utils/whatsappStorage';
@@ -1197,7 +1198,7 @@ export default function App() {
 
   // Guard client navigation: clients cannot access configuracao or clientes pages
   useEffect(() => {
-    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes' || currentPage === 'pagamentos')) {
+    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes' || currentPage === 'pagamentos' || currentPage === 'financeiro')) {
       setCurrentPage('dashboard');
     }
   }, [isClient, currentPage]);
@@ -3092,6 +3093,22 @@ export default function App() {
                 stores={visibleStores}
                 initialStoreFilter={selectedStoreId}
                 isClient={isClient}
+              />
+            </React.Suspense>
+          </div>
+        )}
+
+        {/* PAINEL FINANCEIRO — SOMENTE ADM */}
+        {currentPage === 'financeiro' && !isClient && user?.role === 'admin' && user.status === 'active' && (
+          <div className="animate-in fade-in duration-200">
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando painel financeiro...</div>}>
+              <FinanceiroPage
+                services={services}
+                stores={stores}
+                purchases={materialPurchases}
+                payments={financialPayments}
+                settings={financeSettings}
+                loading={financeDataLoading}
               />
             </React.Suspense>
           </div>
