@@ -287,6 +287,7 @@ export default function App() {
   const [financialPayments, setFinancialPayments] = useState<FinancialPaymentRecord[]>([]);
   const [financeSettings, setFinanceSettings] = useState<FinanceSettings | null>(null);
   const [financeDataLoading, setFinanceDataLoading] = useState(false);
+  const [financeDataError, setFinanceDataError] = useState<string | null>(null);
 
   // --- Filter & Search States ---
   const [selectedStoreId, setSelectedStoreId] = useState<string>('todas');
@@ -389,6 +390,7 @@ export default function App() {
       setFinancialPayments([]);
       setFinanceSettings(null);
       setFinanceDataLoading(false);
+      setFinanceDataError(null);
       setPixConfig(DEFAULT_PIX_CONFIG);
       setSyncLogs([]);
       setCurrentPage('dashboard');
@@ -498,12 +500,14 @@ export default function App() {
       setFinancialPayments([]);
       setFinanceSettings(null);
       setFinanceDataLoading(false);
+      setFinanceDataError(null);
       return;
     }
 
     const uid = user.id;
     let active = true;
     setFinanceDataLoading(true);
+    setFinanceDataError(null);
 
     const loadPrivateFinanceData = async () => {
       try {
@@ -530,6 +534,7 @@ export default function App() {
           setMaterialPurchases([]);
           setFinancialPayments([]);
           setFinanceSettings(null);
+          setFinanceDataError(error instanceof Error ? error.message : 'Não foi possível carregar os registros financeiros.');
         }
       } finally {
         if (active && auth.currentUser?.uid === uid) {
@@ -3109,6 +3114,7 @@ export default function App() {
                 payments={financialPayments}
                 settings={financeSettings}
                 loading={financeDataLoading}
+                loadError={financeDataError}
               />
             </React.Suspense>
           </div>
