@@ -7,6 +7,7 @@ import {
   Users,
   Receipt,
   CreditCard,
+  Wallet,
   Building2,
   FileSpreadsheet,
 } from 'lucide-react';
@@ -73,6 +74,12 @@ export const NAV_ITEMS: NavItemConfig[] = [
     description: 'Registro de pagamentos, rateio cronológico e acompanhamento de saldos',
   },
   {
+    id: 'financeiro',
+    label: 'Financeiro',
+    icon: Wallet,
+    description: 'Painel financeiro interno do ADM, contas a receber e acompanhamento de materiais',
+  },
+  {
     id: 'comprovantes',
     label: 'Comprovantes',
     icon: Receipt,
@@ -100,7 +107,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
 }) => {
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     // Admin-only pages are completely hidden from the client portal
-    if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos')) {
+    if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos' || item.id === 'financeiro')) {
       return false;
     }
     return true;
