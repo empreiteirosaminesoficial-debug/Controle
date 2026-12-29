@@ -352,6 +352,7 @@ export type AppPage =
   | 'visitas'
   | 'clientes'
   | 'pagamentos'
+  | 'financeiro'
   | 'comprovantes'
   | 'empresa'
   | 'relatorios'
