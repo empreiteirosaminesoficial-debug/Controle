@@ -105,7 +105,9 @@ export async function saveCloudMaterialPurchase(
 export async function fetchCloudMaterialPurchases(
   storeIds?: string[]
 ): Promise<MaterialPurchaseRecord[]> {
-  if (!isAuthorizedFinanceAdmin()) return [];
+  if (!isAuthorizedFinanceAdmin()) {
+    throw new Error('Sessão administrativa não autorizada para consultar compras financeiras.');
+  }
 
   try {
     const result = await getDocsFromServer(
@@ -125,7 +127,7 @@ export async function fetchCloudMaterialPurchases(
       .filter((purchase) => !allowedStores || allowedStores.has(purchase.storeId));
   } catch (error) {
     console.error('[Finance] Falha ao consultar compras de material:', error);
-    return [];
+    throw error;
   }
 }
 
@@ -167,7 +169,9 @@ export async function saveCloudFinancialPayment(
 export async function fetchCloudFinancialPayments(
   storeIds?: string[]
 ): Promise<FinancialPaymentRecord[]> {
-  if (!isAuthorizedFinanceAdmin()) return [];
+  if (!isAuthorizedFinanceAdmin()) {
+    throw new Error('Sessão administrativa não autorizada para consultar pagamentos financeiros.');
+  }
 
   try {
     const result = await getDocsFromServer(
@@ -187,13 +191,15 @@ export async function fetchCloudFinancialPayments(
       .filter((payment) => !allowedStores || allowedStores.has(payment.storeId));
   } catch (error) {
     console.error('[Finance] Falha ao consultar pagamentos:', error);
-    return [];
+    throw error;
   }
 }
 
 /** Carrega as configurações financeiras privadas do ADM. */
 export async function loadCloudFinanceSettings(): Promise<FinanceSettings | null> {
-  if (!isAuthorizedFinanceAdmin()) return null;
+  if (!isAuthorizedFinanceAdmin()) {
+    throw new Error('Sessão administrativa não autorizada para consultar as configurações financeiras.');
+  }
 
   try {
     const snapshot = await getDocFromServer(
@@ -206,7 +212,7 @@ export async function loadCloudFinanceSettings(): Promise<FinanceSettings | null
     return settings as FinanceSettings;
   } catch (error) {
     console.error('[Finance] Falha ao carregar configurações financeiras:', error);
-    return null;
+    throw error;
   }
 }
 
