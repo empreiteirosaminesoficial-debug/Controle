@@ -5,6 +5,7 @@ import {
   getDocs,
   getDocsFromServer,
   setDoc,
+  writeBatch,
   deleteDoc,
   query,
   where,
@@ -161,6 +162,44 @@ export async function saveCloudFinancialPayment(
     return true;
   } catch (error) {
     console.error('[Finance] Falha ao salvar pagamento:', error);
+    return false;
+  }
+}
+
+/** Grava todos os documentos de um recebimento distribuído em uma única operação atômica. */
+export async function saveCloudFinancialPayments(
+  payments: FinancialPaymentRecord[]
+): Promise<boolean> {
+  if (
+    !isAuthorizedFinanceAdmin() ||
+    !Array.isArray(payments) ||
+    payments.length === 0 ||
+    payments.length > 500 ||
+    payments.some(payment =>
+      !payment?.id ||
+      !payment.storeId ||
+      !Number.isFinite(payment.amount) ||
+      payment.amount <= 0 ||
+      !Array.isArray(payment.allocations) ||
+      payment.allocations.length === 0
+    )
+  ) {
+    return false;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    for (const payment of payments) {
+      batch.set(
+        doc(db, FINANCIAL_RECORDS_COLLECTION, `payment_${payment.id}`),
+        { recordType: 'payment', ...payment },
+        { merge: true }
+      );
+    }
+    await batch.commit();
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao salvar recebimento distribuído em lote:', error);
     return false;
   }
 }
