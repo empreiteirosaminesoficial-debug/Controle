@@ -28,7 +28,6 @@ interface NotificationCenterModalProps {
   onClearAll: () => void;
   onNotificationClick: (notification: AppNotification) => void;
   pixConfig: MondayPixReminderConfig;
-  onUpdatePixConfig: (config: MondayPixReminderConfig) => void;
   userRole?: string;
 }
 
@@ -40,10 +39,8 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onClearAll,
   onNotificationClick,
   pixConfig,
-  onUpdatePixConfig,
   userRole = 'admin',
 }) => {
-  const activeTab = 'notifications';
   const [copiedPix, setCopiedPix] = useState(false);
 
   if (!isOpen) return null;
@@ -135,200 +132,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
         {/* Content Area */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
 
-          {false ? (
-            <div className="space-y-4">
-
-              {/* Feature Highlight Card */}
-              <div className="p-4 bg-linear-to-br from-amber-50 via-emerald-50/50 to-emerald-50 border border-amber-200/80 rounded-2xl shadow-xs space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center font-black shadow-xs">
-                      💸
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-xs">Lembrete Automático: "Manda o Pix!"</h4>
-                      <p className="text-[11px] text-slate-500">Notificação push e áudio todas as segundas-feiras</p>
-                    </div>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={localPixConfig.enabled}
-                      onChange={(e) => {
-                        const updated = { ...localPixConfig, enabled: e.target.checked };
-                        setLocalPixConfig(updated);
-                        onUpdatePixConfig(updated);
-                      }}
-                      className="sr-only peer"
-                    />
-                    <div className="w-9 h-5 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
-                  </label>
-                </div>
-
-                <p className="text-slate-600 text-[11px] leading-relaxed">
-                  Toda segunda-feira de manhã, o sistema envia automaticamente um alerta push no celular e navegador do cliente e reproduz o áudio sonoro e falado:
-                  <strong className="text-amber-900"> "Manda o Pix! É segunda-feira, dia de acerto e conferência com o Empreiteiro Saminês!"</strong>
-                </p>
-
-                {todayIsMonday && (
-                  <div className="p-2.5 bg-emerald-100/70 border border-emerald-300 rounded-xl flex items-center gap-2 text-emerald-900 font-semibold">
-                    <Sparkles className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Hoje é segunda-feira! O lembrete semanal está em vigor.</span>
-                  </div>
-                )}
-
-                {/* Interactive Message, Push and WhatsApp Test Controls */}
-                <div className="pt-2 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSendPixWhatsApp}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-bold rounded-xl flex items-center gap-2 shadow-xs transition cursor-pointer"
-                    title="Enviar lembrete formatado diretamente no WhatsApp"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Enviar Lembrete pelo WhatsApp 📲</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleTriggerPixPush}
-                    className="px-3.5 py-2 bg-slate-700 hover:bg-slate-800 active:scale-98 text-white font-bold rounded-xl flex items-center gap-2 shadow-xs transition cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Enviar Mensagem Push de Teste 🚀</span>
-                  </button>
-                </div>
-
-                {testSentFeedback && (
-                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] flex items-center gap-2 font-medium">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Lembrete disparado com sucesso no navegador e no celular!</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Settings Configuration */}
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <h5 className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
-                    <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Configurações do Lembrete</span>
-                  </h5>
-                  <button
-                    type="button"
-                    onClick={handleSaveConfig}
-                    className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-2xs cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{saveSuccess ? 'Salvo!' : 'Salvar'}</span>
-                  </button>
-                </div>
-
-                {/* Chave PIX */}
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1 text-[11px]">
-                    Chave PIX do Empreiteiro Saminês
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={localPixConfig.pixKey}
-                      onChange={(e) => {
-                        const updated = { ...localPixConfig, pixKey: e.target.value };
-                        setLocalPixConfig(updated);
-                        onUpdatePixConfig(updated);
-                      }}
-                      placeholder="Ex: empreiteirosaminesoficial@gmail.com ou CNPJ"
-                      className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono text-slate-800 focus:outline-hidden focus:border-emerald-600"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPixKey(localPixConfig.pixKey)}
-                      className="px-3 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-lg flex items-center gap-1 transition cursor-pointer"
-                    >
-                      {copiedPix ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedPix ? 'Copiado!' : 'Copiar'}</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Custom Message */}
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1 text-[11px]">
-                    Mensagem da Notificação
-                  </label>
-                  <textarea
-                    value={localPixConfig.customMessage}
-                    onChange={(e) => {
-                      const updated = { ...localPixConfig, customMessage: e.target.value };
-                      setLocalPixConfig(updated);
-                      onUpdatePixConfig(updated);
-                    }}
-                    rows={2}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-hidden focus:border-emerald-600 leading-relaxed"
-                  />
-                </div>
-
-                {/* Options */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50/80 border border-emerald-200 rounded-xl text-emerald-900 text-[11px] font-medium">
-                    <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Notificações entregues exclusivamente por <strong>mensagens</strong> (WhatsApp, Notificações Push e no Aplicativo) — sem avisos por voz.</span>
-                  </div>
-
-                  <label className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={localPixConfig.onlyPendingDebits}
-                      onChange={(e) => {
-                        const updated = { ...localPixConfig, onlyPendingDebits: e.target.checked };
-                        setLocalPixConfig(updated);
-                        onUpdatePixConfig(updated);
-                      }}
-                      className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4"
-                    />
-                    <span>Notificar prioritariamente clientes que possuem débitos pendentes</span>
-                  </label>
-                </div>
-
-                {/* WhatsApp Quick Trigger Button in Settings */}
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={handleSendPixWhatsApp}
-                    className="w-full py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
-                  >
-                    <MessageCircle className="w-4 h-4 text-emerald-600" />
-                    <span>Abrir e Enviar Mensagem do PIX no WhatsApp</span>
-                  </button>
-                </div>
-
-                {/* Bottom Action Bar inside Card */}
-                <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                  {saveSuccess ? (
-                    <span className="text-xs text-emerald-700 font-bold flex items-center gap-1.5 animate-in fade-in">
-                      <CheckCircle className="w-4 h-4 text-emerald-600" />
-                      Configurações salvas com sucesso!
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">
-                      Grave as modificações das notificações
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSaveConfig}
-                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{saveSuccess ? 'Configurações Salvas!' : 'Salvar Configurações'}</span>
-                  </button>
-                </div>
-              </div>
-
-            </div>
-          ) : (
-            <>
+          {<>
               {/* Controls */}
               <div className="flex items-center justify-between pt-1">
                 <span className="font-bold text-slate-800 text-xs">
@@ -422,8 +226,7 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
                   })}
                 </div>
               )}
-            </>
-          )}
+            </>}
 
         </div>
 

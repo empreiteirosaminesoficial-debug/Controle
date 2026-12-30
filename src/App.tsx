@@ -3254,7 +3254,6 @@ export default function App() {
           onClearAll={handleClearAllNotifications}
           onNotificationClick={handleNotificationClick}
           pixConfig={pixConfig}
-          onUpdatePixConfig={handleUpdatePixConfig}
           userRole={user?.role || 'admin'}
         />
       )}
