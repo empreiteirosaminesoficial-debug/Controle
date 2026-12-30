@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   X,
   Bell,
@@ -19,7 +19,6 @@ import {
 } from 'lucide-react';
 import { AppNotification, MondayPixReminderConfig } from '../types';
 import { formatRelativeTime } from '../utils/formatters';
-import { isTodayMonday } from '../utils/mondayPixReminder';
 
 interface NotificationCenterModalProps {
   isOpen: boolean;
@@ -30,7 +29,6 @@ interface NotificationCenterModalProps {
   onNotificationClick: (notification: AppNotification) => void;
   pixConfig: MondayPixReminderConfig;
   onUpdatePixConfig: (config: MondayPixReminderConfig) => void;
-  onTriggerManualPixReminder: (customMsg?: string) => void;
   userRole?: string;
 }
 
@@ -43,50 +41,12 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
   onNotificationClick,
   pixConfig,
   onUpdatePixConfig,
-  onTriggerManualPixReminder,
   userRole = 'admin',
 }) => {
-  const [activeTab, setActiveTab] = useState<'notifications' | 'pix_reminder'>('notifications');
+  const activeTab = 'notifications';
   const [copiedPix, setCopiedPix] = useState(false);
-  const [testSentFeedback, setTestSentFeedback] = useState(false);
-  const [localPixConfig, setLocalPixConfig] = useState<MondayPixReminderConfig>(pixConfig);
-  const [saveSuccess, setSaveSuccess] = useState(false);
-
-  useEffect(() => {
-    setLocalPixConfig(pixConfig);
-  }, [pixConfig, isOpen]);
 
   if (!isOpen) return null;
-
-  const todayIsMonday = isTodayMonday();
-
-  const handleSaveConfig = () => {
-    onUpdatePixConfig(localPixConfig);
-    setSaveSuccess(true);
-    setTimeout(() => {
-      setSaveSuccess(false);
-    }, 3000);
-  };
-
-  const handleTriggerPixPush = () => {
-    onTriggerManualPixReminder();
-    setTestSentFeedback(true);
-    setTimeout(() => setTestSentFeedback(false), 3500);
-  };
-
-  const handleSendPixWhatsApp = () => {
-    const text = `🔔 *Lembrete Oficial - Empreiteiro Saminês*\n\n` +
-      `${localPixConfig.customMessage || 'É dia de acerto e conferência de serviços!'}\n\n` +
-      `🔑 *Chave PIX:* ${localPixConfig.pixKey}\n` +
-      (localPixConfig.beneficiaryName ? `👤 *Favorecido:* ${localPixConfig.beneficiaryName}\n` : '') +
-      (localPixConfig.bankName ? `🏦 *Banco:* ${localPixConfig.bankName}\n\n` : '\n') +
-      `Caso já tenha efetuado o pagamento, por favor envie o comprovante por aqui. Obrigado pela parceria! 🤝`;
-
-    const encoded = encodeURIComponent(text);
-    const phone = localPixConfig.whatsappDefaultPhone ? localPixConfig.whatsappDefaultPhone.replace(/\D/g, '') : '';
-    const url = phone ? `https://wa.me/${phone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
 
   const handleCopyPixKey = (key: string) => {
     if (navigator.clipboard) {
@@ -170,27 +130,12 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('pix_reminder')}
-            className={`pb-2.5 px-3 font-semibold border-b-2 transition flex items-center gap-1.5 ${
-              activeTab === 'pix_reminder'
-                ? 'border-amber-500 text-amber-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Coins className="w-3.5 h-3.5 text-amber-500" />
-            <span>Lembrete de Segunda (Manda o Pix)</span>
-            <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
-              Automático
-            </span>
-          </button>
         </div>
 
         {/* Content Area */}
         <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
 
-          {activeTab === 'pix_reminder' ? (
+          {false ? (
             <div className="space-y-4">
 
               {/* Feature Highlight Card */}

@@ -94,8 +94,6 @@ import {
   loadMondayPixConfig,
   DEFAULT_PIX_CONFIG,
   saveMondayPixConfig,
-  checkAndTriggerMondayPixReminder,
-  isTodayMonday
 } from './utils/mondayPixReminder';
 import {
   syncWithCloudDatabase,
@@ -2450,44 +2448,9 @@ export default function App() {
     saveMondayPixConfig(newCfg);
   };
 
-  const handleTriggerManualPixReminder = (customMsg?: string) => {
-    if (isClient) return;
-    const notif = checkAndTriggerMondayPixReminder({
-      services,
-      stores,
-      user,
-      config: {
-        ...pixConfig,
-        customMessage: customMsg || pixConfig.customMessage,
-      },
-      force: true,
-      onNewNotification: (newNotif) => {
-        setNotifications(prev => [newNotif, ...prev]);
-      }
-    });
-    if (notif) {
-      setNotifications(prev => [notif, ...prev]);
-    }
-  };
-
   // Automatic Monday Check on startup or return
   useEffect(() => {
     if (!user || isClient) return;
-    checkAndTriggerMondayPixReminder({
-      services,
-      stores,
-      user,
-      config: pixConfig,
-      onNewNotification: (newNotif) => {
-        setNotifications(prev => (prev.some(n => n.id === newNotif.id) ? prev : [newNotif, ...prev]));
-        setPixConfig(prev => {
-          const updated = { ...prev, lastSentDate: new Date().toISOString().split('T')[0] };
-          saveMondayPixConfig(updated);
-          return updated;
-        });
-      }
-    });
-
     // Lembrete DiÃ¡rio: ConfirmaÃ§Ã£o de backup manual no Firestore
     checkAndTriggerDailyBackupReminder({
       user,
@@ -3292,7 +3255,6 @@ export default function App() {
           onNotificationClick={handleNotificationClick}
           pixConfig={pixConfig}
           onUpdatePixConfig={handleUpdatePixConfig}
-          onTriggerManualPixReminder={handleTriggerManualPixReminder}
           userRole={user?.role || 'admin'}
         />
       )}
