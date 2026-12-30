@@ -1375,7 +1375,7 @@ export default function App() {
       !financeDataLoaded || financeDataLoading || financeDataError) return;
     let active = true;
     const publishTotals = async () => {
-      const currentById = new Map(services.map((service) => [service.id, service]));
+      const currentById = new Map(services.map((service): [string, ServiceRecord] => [service.id, service]));
       const pending = notaFiscalPublicTotals.filter((item) => {
         const current = currentById.get(item.serviceId);
         return current && Math.abs((current.publicNotaFiscalTotal ?? -1) - item.total) > 0.009;
