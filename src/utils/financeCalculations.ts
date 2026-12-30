@@ -669,6 +669,8 @@ export function allocateLaborPayment(
 export interface AllocateBatchPaymentInput {
   paymentId: string;
   selectedStoreIds: string[];
+  /** Quando informado, restringe o rateio aos serviços marcados pelo ADM. */
+  selectedServiceIds?: string[];
   laborAmount: number;
   materialAmount: number;
   services: ServiceRecord[];
@@ -697,6 +699,7 @@ export function allocateBatchPayment(
   const {
     paymentId,
     selectedStoreIds,
+    selectedServiceIds,
     laborAmount,
     materialAmount,
     services,
@@ -743,9 +746,22 @@ export function allocateBatchPayment(
 
   const selectedStores = new Set(storeIds);
 
+  const selectedServiceSet = selectedServiceIds?.length
+    ? new Set(selectedServiceIds.map(id => String(id).trim()))
+    : null;
+
+  if (selectedServiceSet?.size === 0) {
+    throw new Error('Selecione pelo menos um serviço.');
+  }
+
   const selectedServices = services.filter(
-    service => selectedStores.has(service.storeId)
+    service => selectedStores.has(service.storeId) &&
+      (!selectedServiceSet || selectedServiceSet.has(service.id))
   );
+
+  if (selectedServices.length === 0) {
+    throw new Error('Nenhum serviço selecionado pertence às lojas escolhidas.');
+  }
 
   interface BatchSource {
     service: ServiceRecord;
