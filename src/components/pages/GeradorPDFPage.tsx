@@ -252,6 +252,7 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const firebaseUser = auth.currentUser;
   const isAdmin = user?.role === 'admin' && firebaseUser?.email?.toLowerCase() === ADMIN_EMAIL && firebaseUser?.emailVerified === true;
 
@@ -271,6 +272,7 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
   }, [isAdmin]);
 
   useEffect(() => { void loadHistory(); }, [loadHistory]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
   const subtotal = useMemo(() => form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0), [form.items]);
   const total = Math.max(0, subtotal - (Number(form.discount) || 0));
@@ -370,10 +372,13 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
     pdf.save((safeName || 'documento') + '-' + data.date + '.pdf');
   };
 
+  const previewDocument = (data: DocumentForm) => {
+    const nextUrl = URL.createObjectURL(createPdf(data).output('blob'));
+    setPreviewUrl(nextUrl);
+  };
+
   const openSaved = (entry: SavedDocument) => {
-    const pdf = createPdf(entry.formData);
-    const safeName = (entry.title || 'documento').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase();
-    pdf.save((safeName || 'documento') + '-' + entry.formData.date + '.pdf');
+    previewDocument(entry.formData);
   };
 
   const removeSaved = async (entry: SavedDocument) => {
@@ -446,16 +451,26 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
           <div><label className={labelClass}>Observações adicionais</label><textarea className={inputClass} rows={2} value={form.notes} onChange={(e) => update('notes', e.target.value)} /></div>
           <div><label className={labelClass}>Links de fotos/anexos (um link por linha)</label><textarea className={inputClass} rows={2} value={form.photoLinks} onChange={(e) => update('photoLinks', e.target.value)} placeholder="https://..." /></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><label className={labelClass}>Nome para assinatura</label><input className={inputClass} value={form.signer} onChange={(e) => update('signer', e.target.value)} /></div><div><label className={labelClass}>Cargo / identificação</label><input className={inputClass} value={form.signerRole} onChange={(e) => update('signerRole', e.target.value)} /></div></div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" disabled={saving} onClick={() => void generate(form, false)} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Download className="h-4 w-4" /> Gerar PDF</button><button type="button" disabled={saving} onClick={() => void generate(form, true)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar no histórico e gerar</button></div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4"><button type="button" onClick={() => previewDocument(form)} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-800 hover:bg-indigo-100"><FileText className="h-4 w-4" /> Visualizar PDF</button><button type="button" disabled={saving} onClick={() => void generate(form, false)} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"><Download className="h-4 w-4" /> Gerar PDF</button><button type="button" disabled={saving} onClick={() => void generate(form, true)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar no histórico e gerar</button></div>
         </section>
 
         <aside className="h-fit space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900"><History className="h-4 w-4 text-emerald-700" /> Histórico do ADM</h2><button type="button" onClick={() => void loadHistory()} disabled={loading} title="Atualizar histórico" className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50">{loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}</button></div>
           <p className="text-xs text-slate-500">Os últimos 50 documentos ficam salvos no Firestore e podem ser gerados novamente.</p>
-          {loading ? <div className="py-8 text-center text-xs text-slate-500"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Carregando histórico...</div> : history.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500"><FileText className="mx-auto mb-2 h-6 w-6 text-slate-300" />Nenhum documento salvo ainda.</div> : <div className="max-h-[720px] space-y-2 overflow-y-auto">{history.map((entry) => <div key={entry.id} className="rounded-xl border border-slate-200 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{entry.title}</strong><span className="mt-1 block text-[11px] text-slate-500">{typeLabels[entry.type] || 'Documento'} • {entry.clientName}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(entry.createdAt).toLocaleString('pt-BR')}</span></div><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><FileText className="h-4 w-4" /></span></div><div className="mt-2 flex justify-end gap-2"><button type="button" onClick={() => openSaved(entry)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white"><Download className="h-3 w-3" /> Gerar novamente</button><button type="button" onClick={() => void removeSaved(entry)} title="Excluir do histórico" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button></div></div>)}</div>}
+          {loading ? <div className="py-8 text-center text-xs text-slate-500"><Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin" />Carregando histórico...</div> : history.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 p-5 text-center text-xs text-slate-500"><FileText className="mx-auto mb-2 h-6 w-6 text-slate-300" />Nenhum documento salvo ainda.</div> : <div className="max-h-[720px] space-y-2 overflow-y-auto">{history.map((entry) => <div key={entry.id} className="rounded-xl border border-slate-200 p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><strong className="block truncate text-xs text-slate-900">{entry.title}</strong><span className="mt-1 block text-[11px] text-slate-500">{typeLabels[entry.type] || 'Documento'} • {entry.clientName}</span><span className="mt-1 block text-[10px] text-slate-400">{new Date(entry.createdAt).toLocaleString('pt-BR')}</span></div><span className="rounded-lg bg-emerald-50 p-2 text-emerald-700"><FileText className="h-4 w-4" /></span></div><div className="mt-2 flex justify-end gap-2"><button type="button" onClick={() => openSaved(entry)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white"><FileText className="h-3 w-3" /> Visualizar</button><button type="button" onClick={() => void removeSaved(entry)} title="Excluir do histórico" className="rounded-lg border border-rose-200 p-1.5 text-rose-700 hover:bg-rose-50"><Trash2 className="h-3.5 w-3.5" /></button></div></div>)}</div>}
           <div className="rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600"><CalendarDays className="mb-1 h-4 w-4 text-slate-500" />O histórico é administrativo e protegido pelas regras do Firestore. Clientes não têm permissão para consultar esses documentos.</div>
         </aside>
       </div>
+      {previewUrl && <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-extrabold text-slate-900">Pré-visualização do documento</h2>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => window.open(previewUrl, "_blank", "noopener,noreferrer")} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white"><Download className="mr-1 inline h-3.5 w-3.5" /> Abrir / imprimir</button>
+            <button type="button" onClick={() => setPreviewUrl(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Fechar</button>
+          </div>
+        </div>
+        <iframe src={previewUrl} title="Pré-visualização do PDF" className="h-[75vh] min-h-[480px] w-full rounded-xl border border-slate-200" />
+      </section>}
     </div>
   );
 };
