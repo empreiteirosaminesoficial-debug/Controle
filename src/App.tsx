@@ -176,6 +176,7 @@ const EmpresaPage = React.lazy(() => import('./components/pages/EmpresaPage').th
 const ConfiguracaoPage = React.lazy(() => import('./components/pages/ConfiguracaoPage').then((m) => ({ default: m.ConfiguracaoPage })));
 const RelatoriosPage = React.lazy(() => import('./components/pages/RelatoriosPage').then((m) => ({ default: m.RelatoriosPage })));
 const FinanceiroPage = React.lazy(() => import('./components/pages/FinanceiroPage').then((m) => ({ default: m.FinanceiroPage })));
+const GeradorPDFPage = React.lazy(() => import('./components/pages/GeradorPDFPage').then((m) => ({ default: m.GeradorPDFPage })));
 
 import { PlayStoreApkModal } from './components/PlayStoreApkModal';
 import { loadWhatsAppConfig } from './utils/whatsappStorage';
@@ -1210,7 +1211,7 @@ export default function App() {
 
   // Guard client navigation: clients cannot access configuracao or clientes pages
   useEffect(() => {
-    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes' || currentPage === 'pagamentos' || currentPage === 'financeiro')) {
+    if (isClient && (currentPage === 'configuracao' || currentPage === 'clientes' || currentPage === 'pagamentos' || currentPage === 'financeiro' || currentPage === 'gerador-pdf')) {
       setCurrentPage('dashboard');
     }
   }, [isClient, currentPage]);
@@ -3129,6 +3130,15 @@ export default function App() {
                 initialStoreFilter={selectedStoreId}
                 isClient={isClient}
               />
+            </React.Suspense>
+          </div>
+        )}
+
+        {/* GERADOR PDF — SOMENTE ADM */}
+        {currentPage === 'gerador-pdf' && !isClient && user?.role === 'admin' && user.status === 'active' && (
+          <div className="animate-in fade-in duration-200">
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando Gerador PDF...</div>}>
+              <GeradorPDFPage user={user} stores={stores} services={services} visits={visitas} />
             </React.Suspense>
           </div>
         )}
