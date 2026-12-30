@@ -1613,6 +1613,8 @@ export default function App() {
         valuePaid: serviceData.valuePaid || 0,
         valueDebit: serviceData.valueDebit || 0,
         paymentStatus: serviceData.paymentStatus || 'pendente',
+        executionStatus: serviceData.executionStatus || 'iniciado',
+        progressPercent: serviceData.executionStatus === 'finalizado' ? 100 : (serviceData.progressPercent ?? 0),
         paymentMethod: serviceData.paymentMethod || 'PIX',
         dueDate: serviceData.dueDate,
         notes: serviceData.notes,
