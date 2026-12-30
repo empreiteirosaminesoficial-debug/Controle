@@ -250,20 +250,6 @@ export const ServicesTable: React.FC<ServicesTableProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                            service.executionStatus === 'finalizado'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : service.executionStatus === 'pendente'
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-sky-50 text-sky-700 border-sky-200'
-                          }`}>
-                            Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? 'Pendente' : 'Iniciado'}
-                          </span>
-                          {service.executionStatus === 'pendente' && (
-                            <span className="text-[10px] font-semibold text-indigo-700">{Math.min(100, Math.max(0, service.progressPercent || 0))}% concluído</span>
-                          )}
-                        </div>
                       </td>
 
                       {/* Photos */}
@@ -322,6 +308,20 @@ export const ServicesTable: React.FC<ServicesTableProps> = ({
                             <span>{daysPending}d pendente</span>
                           </div>
                         )}
+                        <div className="mt-1.5 flex items-center justify-center gap-2 flex-wrap">
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                            service.executionStatus === 'finalizado'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : service.executionStatus === 'pendente'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200'
+                          }`}>
+                            Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? 'Pendente' : 'Iniciado'}
+                          </span>
+                          {service.executionStatus === 'pendente' && (
+                            <span className="text-[10px] font-semibold text-indigo-700">{Math.min(100, Math.max(0, service.progressPercent || 0))}% concluído</span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Actions */}
@@ -433,6 +433,20 @@ export const ServicesTable: React.FC<ServicesTableProps> = ({
                             <span className={`w-1.5 h-1.5 rounded-full ${statusDetails.bgClass}`} />
                             {statusDetails.label}
                           </span>
+                        <div className="mt-1 flex items-center justify-end gap-2 flex-wrap">
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
+                            service.executionStatus === 'finalizado'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : service.executionStatus === 'pendente'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-sky-50 text-sky-700 border-sky-200'
+                          }`}>
+                            Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? 'Pendente' : 'Iniciado'}
+                          </span>
+                          {service.executionStatus === 'pendente' && (
+                            <span className="text-[10px] font-semibold text-indigo-700">{Math.min(100, Math.max(0, service.progressPercent || 0))}% concluído</span>
+                          )}
+                        </div>
                           <span className="text-[10px] text-slate-400 block mt-0.5">{formatDate(service.date)}</span>
                         </div>
                       </div>
@@ -462,20 +476,6 @@ export const ServicesTable: React.FC<ServicesTableProps> = ({
                             {service.description}
                           </p>
                         )}
-                        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${
-                            service.executionStatus === 'finalizado'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : service.executionStatus === 'pendente'
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-sky-50 text-sky-700 border-sky-200'
-                          }`}>
-                            Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? 'Pendente' : 'Iniciado'}
-                          </span>
-                          {service.executionStatus === 'pendente' && (
-                            <span className="text-[10px] font-semibold text-indigo-700">{Math.min(100, Math.max(0, service.progressPercent || 0))}% concluído</span>
-                          )}
-                        </div>
                       </div>
 
                       {/* Financial KPI Box */}
