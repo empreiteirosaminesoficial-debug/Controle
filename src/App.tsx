@@ -1798,47 +1798,19 @@ export default function App() {
     const now = new Date().toISOString();
     const today = now.slice(0, 10);
     const totalDue = (service.valueCharged || 0) + (service.valueDebit || 0);
-    const newPaid = newStatus === 'pago' ? totalDue : service.valuePaid;
     let paymentHistory: PaymentInstallment[] = service.paymentHistory?.length
       ? [...service.paymentHistory]
       : (service.valuePaid || 0) > 0
         ? [{ id: `pay_legacy_${service.id}`, amount: service.valuePaid, method: service.paymentMethod || 'Outro', date: service.paidDate || service.date, recordedAt: service.updatedAt || service.createdAt }]
         : [];
-    if (newStatus === 'pago' && (service.paymentStatus !== 'pago' || (service.valuePaid || 0) < totalDue)) {
-      const remaining = Math.max(0, totalDue - (service.valuePaid || 0));
-      if (remaining > 0) {
-        paymentHistory.push({ id: `pay_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, amount: remaining, method: service.paymentMethod || 'Outro', date: today, recordedAt: now });
-      }
-      playAppNotificationSound('payment');
-      try { confetti({ particleCount: 60, spread: 50, origin: { y: 0.6 } }); } catch { /* ignora */ }
-      addNotificationRecord({
-        title: 'Status Alterado: PAGO! âœ…',
-        body: `ServiÃ§o "${service.description}" marcado como quitado integralmente (${formatCurrency(totalDue)}).`,
-        type: 'pagamento',
-        serviceId: service.id,
-        storeId: service.storeId,
-      });
-    }
-
     let updatedRecord: ServiceRecord = {
       ...service,
       paymentStatus: newStatus,
-      valuePaid: newPaid,
-      paidDate: newStatus === 'pago' ? (service.paidDate || today) : service.paidDate,
+      valuePaid: service.valuePaid,
+      paidDate: service.paidDate,
       paymentHistory,
       updatedAt: now,
     };
-    if (newStatus === 'pago' && (!service.consolidatedReceipt || Math.abs(service.consolidatedReceipt.totalServiceCharged - totalDue) >= 0.01 || (service.consolidatedReceipt.paymentHistory?.length || 0) !== paymentHistory.length)) {
-      const targetStore = stores.find((store) => store.id === service.storeId);
-      const consolidatedReceipt = buildConsolidatedReceipt(updatedRecord, paymentHistory, user?.email || 'Administrador', targetStore);
-      updatedRecord = { ...updatedRecord, consolidatedReceipt };
-      saveNewGeneratedReceipt(consolidatedReceipt);
-      const receiptNotification = createClientReceiptNotification({ receipt: consolidatedReceipt, store: targetStore });
-      saveCloudNotification({ ...receiptNotification, storeId: service.storeId, audience: 'client' }).catch((error) => {
-        console.warn('[Comprovantes] Falha ao enviar comprovante consolidado ao cliente:', error);
-      });
-    }
-
     const updatedList = services.map((item) => item.id === service.id ? updatedRecord : item);
     setServices(updatedList);
     saveServices(updatedList);
