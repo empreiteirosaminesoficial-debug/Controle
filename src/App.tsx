@@ -2178,6 +2178,9 @@ export default function App() {
       isClient ||
       !user?.id ||
       !auth.currentUser?.emailVerified ||
+      !financeDataLoaded ||
+      financeDataLoading ||
+      Boolean(financeDataError) ||
       !Array.isArray(selectedServiceIds) ||
       selectedServiceIds.length === 0
     ) return false;
@@ -3412,10 +3415,20 @@ export default function App() {
               }}
             />
 
-            <BatchPaymentsPanel
-              services={batchPaymentOptions}
-              onConfirm={handleConfirmBatchPayment}
-            />
+            {financeDataLoading || !financeDataLoaded ? (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+                Carregando os saldos financeiros privados para habilitar os recebimentos...
+              </div>
+            ) : financeDataError ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                Não foi possível carregar os dados financeiros privados. Os recebimentos em lote estão bloqueados para evitar abatimentos incorretos.
+              </div>
+            ) : (
+              <BatchPaymentsPanel
+                services={batchPaymentOptions}
+                onConfirm={handleConfirmBatchPayment}
+              />
+            )}
           </div>
         )}
 
