@@ -289,6 +289,12 @@ export default function App() {
   const [financeDataLoading, setFinanceDataLoading] = useState(false);
   const [financeDataLoaded, setFinanceDataLoaded] = useState(false);
   const [financeDataError, setFinanceDataError] = useState<string | null>(null);
+  const publicNfBaselineUidRef = useRef<string | null>(null);
+  const publicNfBaselineTotalsRef = useRef<Map<string, number>>(new Map());
+  const publicNfLastSyncedTotalsRef = useRef<Map<string, number>>(new Map());
+  const publicNfInFlightKeysRef = useRef<Set<string>>(new Set());
+  const loggedFinanceErrorKeysRef = useRef<Set<string>>(new Set());
+  const publicNfNewServiceIdsRef = useRef<Set<string>>(new Set());
 
   // --- Filter & Search States ---
   const [selectedStoreId, setSelectedStoreId] = useState<string>('todas');
@@ -393,6 +399,12 @@ export default function App() {
       setFinanceDataLoading(false);
       setFinanceDataLoaded(false);
       setFinanceDataError(null);
+      publicNfBaselineUidRef.current = null;
+      publicNfBaselineTotalsRef.current.clear();
+      publicNfLastSyncedTotalsRef.current.clear();
+      publicNfInFlightKeysRef.current.clear();
+      loggedFinanceErrorKeysRef.current.clear();
+      publicNfNewServiceIdsRef.current.clear();
       setPixConfig(DEFAULT_PIX_CONFIG);
       setSyncLogs([]);
       setCurrentPage('dashboard');
@@ -1340,65 +1352,343 @@ export default function App() {
     return Array.from(new Set(userServices.map(s => s.date.slice(0, 7)))).sort().reverse();
   }, [userServices]);
 
-  // Calcula a composição da Nota Fiscal com os registros privados do ADM.
-  // Somente o total final é sincronizado no serviço para leitura pelo cliente.
-  const notaFiscalPublicTotals = useMemo(() => {
-    if (isClient) return [];
+  // Snapshot único por atualização de dados para manter consistência entre notaFiscalPublicTotals e summary.
+  const financeAsOfDate = useMemo(
+    () => new Date().toISOString(),
+    [services, materialPurchases, financialPayments, financeSettings]
+  );
+
+  type FinanceCalculationIssue = {
+    serviceId: string;
+    storeId: string;
+    purchaseId?: string;
+    scope: 'service' | 'purchase' | 'client_summary';
+    message: string;
+  };
+
+  type SafeNotaFiscalEntry = {
+    serviceId: string;
+    storeId: string;
+    base: number;
+    surcharge: number;
+    total: number;
+    valid: boolean;
+    hasError: boolean;
+  };
+
+  // Calcula a composição da Nota Fiscal com isolamento individual de erros por serviço e por compra.
+  // Compras ou serviços inválidos são isolados sem derrubar o app e impedem publicação de total incorreto.
+  const notaFiscalComputation = useMemo<{
+    entries: SafeNotaFiscalEntry[];
+    byServiceId: Map<string, SafeNotaFiscalEntry>;
+    issues: FinanceCalculationIssue[];
+  }>(() => {
+    const issues: FinanceCalculationIssue[] = [];
+    const byServiceId = new Map<string, SafeNotaFiscalEntry>();
+    if (isClient) {
+      return { entries: [], byServiceId, issues };
+    }
+
+    const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
     const settings: FinanceSettings = financeSettings ?? {
       enabled: false, ratePercent: 38, intervalDays: 30,
     };
-    const asOfDate = new Date().toISOString();
-    return services.map((service) => {
-      const linkedPurchases = materialPurchases.filter(
-        (purchase) => purchase.serviceId === service.id && purchase.storeId === service.storeId
-      );
-      const legacyBase = Math.max(0, service.valueDebit || 0);
-      let base = legacyBase;
-      let surcharge = legacyBase * 0.38;
-      for (const purchase of linkedPurchases) {
-        const balance = calculateMaterialPurchaseBalance(purchase, settings, asOfDate, financialPayments);
-        base += balance.baseAmount;
-        surcharge += balance.appliedInterest + balance.projectedInterest;
+
+    const entries = services.map((service): SafeNotaFiscalEntry => {
+      let base = 0;
+      let surcharge = 0;
+      let hasError = false;
+
+      try {
+        const rawDebit = service.valueDebit;
+        if (rawDebit !== undefined && rawDebit !== null) {
+          if (typeof rawDebit !== 'number' || !Number.isFinite(rawDebit) || rawDebit < 0) {
+            hasError = true;
+            issues.push({
+              serviceId: service.id,
+              storeId: service.storeId,
+              scope: 'service',
+              message: `Débito legado inválido no serviço ${service.id}: ${String(rawDebit)}.`,
+            });
+          } else {
+            base += rawDebit;
+            surcharge += rawDebit * 0.38;
+          }
+        }
+
+        const linkedPurchases = materialPurchases.filter(
+          (purchase) => purchase && purchase.serviceId === service.id && purchase.storeId === service.storeId
+        );
+
+        for (const purchase of linkedPurchases) {
+          try {
+            const balance = calculateMaterialPurchaseBalance(
+              purchase,
+              settings,
+              financeAsOfDate,
+              financialPayments
+            );
+            if (
+              !Number.isFinite(balance.baseAmount) || balance.baseAmount < 0 ||
+              !Number.isFinite(balance.appliedInterest) || balance.appliedInterest < 0 ||
+              !Number.isFinite(balance.projectedInterest) || balance.projectedInterest < 0
+            ) {
+              throw new Error(`Resultado numérico inválido para compra ${purchase.id}.`);
+            }
+            base += balance.baseAmount;
+            surcharge += balance.appliedInterest + balance.projectedInterest;
+          } catch (error) {
+            hasError = true;
+            issues.push({
+              serviceId: service.id,
+              storeId: service.storeId,
+              purchaseId: purchase?.id,
+              scope: 'purchase',
+              message: error instanceof Error
+                ? `Compra ${purchase?.id || 'sem ID'}: ${error.message}`
+                : `Falha desconhecida ao calcular a compra ${purchase?.id || 'sem ID'}.`,
+            });
+          }
+        }
+      } catch (error) {
+        hasError = true;
+        issues.push({
+          serviceId: service.id,
+          storeId: service.storeId,
+          scope: 'service',
+          message: error instanceof Error
+            ? `Serviço ${service.id}: ${error.message}`
+            : `Falha desconhecida ao calcular o serviço ${service.id}.`,
+        });
       }
-      return {
+
+      if (!Number.isFinite(base) || base < 0 || !Number.isFinite(surcharge) || surcharge < 0) {
+        hasError = true;
+        issues.push({
+          serviceId: service.id,
+          storeId: service.storeId,
+          scope: 'service',
+          message: `Resultado intermediário inválido no cálculo do serviço ${service.id}.`,
+        });
+      }
+      const safeBase = Number.isFinite(base) && base >= 0 ? roundMoney(base) : 0;
+      const safeSurcharge = Number.isFinite(surcharge) && surcharge >= 0 ? roundMoney(surcharge) : 0;
+      const rawTotal = safeBase + safeSurcharge;
+      if (!Number.isFinite(rawTotal) || rawTotal < 0) {
+        hasError = true;
+        issues.push({
+          serviceId: service.id,
+          storeId: service.storeId,
+          scope: 'service',
+          message: `Total final inválido no cálculo do serviço ${service.id}.`,
+        });
+      }
+      const total = Number.isFinite(rawTotal) && rawTotal >= 0 ? roundMoney(rawTotal) : 0;
+      const valid = !hasError && Number.isFinite(total) && total >= 0;
+
+      const entry: SafeNotaFiscalEntry = {
         serviceId: service.id,
         storeId: service.storeId,
-        total: Math.round((base + surcharge + Number.EPSILON) * 100) / 100,
+        base: safeBase,
+        surcharge: safeSurcharge,
+        total,
+        valid,
+        hasError,
       };
+      byServiceId.set(service.id, entry);
+      return entry;
     });
-  }, [services, materialPurchases, financialPayments, financeSettings, isClient]);
 
+    return { entries, byServiceId, issues };
+  }, [services, materialPurchases, financialPayments, financeSettings, financeAsOfDate, isClient]);
+
+  const notaFiscalPublicTotals = notaFiscalComputation.entries;
+  const financeCalculationIssues = notaFiscalComputation.issues;
+
+  // Registra erros de cálculo uma única vez por ocorrência para diagnóstico sem inundar o console.
   useEffect(() => {
-    if (!authReady || user?.role !== 'admin' || user.status !== 'active' ||
-      !financeDataLoaded || financeDataLoading || financeDataError) return;
+    if (isClient || financeCalculationIssues.length === 0) return;
+    for (const issue of financeCalculationIssues) {
+      const key = `${issue.scope}::${issue.serviceId}::${issue.purchaseId || ''}::${issue.message}`;
+      if (!loggedFinanceErrorKeysRef.current.has(key)) {
+        loggedFinanceErrorKeysRef.current.add(key);
+        console.error('[Finance] Erro isolado no cálculo financeiro:', issue);
+      }
+    }
+  }, [isClient, financeCalculationIssues]);
+
+  // Sincronização segura e econômica do total agregado público da Nota Fiscal.
+  // - Não executa migração em massa nem gravações repetidas ao abrir a tela do ADM.
+  // - Só grava quando o cálculo é válido, sem erro, e houve alteração real após a carga inicial.
+  // - Evita gravações duplicadas durante re-renderizações e atualizações do React.
+  useEffect(() => {
+    if (
+      !authReady ||
+      user?.role !== 'admin' ||
+      user.status !== 'active' ||
+      !user.id ||
+      !financeDataLoaded ||
+      financeDataLoading ||
+      financeDataError
+    ) {
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+
+    // Na primeira carga concluída da sessão ADM, apenas memoriza a linha de base sem gravar no Firestore.
+    if (publicNfBaselineUidRef.current !== user.id) {
+      publicNfBaselineUidRef.current = user.id;
+      publicNfBaselineTotalsRef.current.clear();
+      publicNfLastSyncedTotalsRef.current.clear();
+      publicNfInFlightKeysRef.current.clear();
+      publicNfFailedKeysRef.current.clear();
+
+      for (const service of services) {
+        if (typeof service.publicNotaFiscalTotal === 'number' && Number.isFinite(service.publicNotaFiscalTotal)) {
+          publicNfLastSyncedTotalsRef.current.set(service.id, service.publicNotaFiscalTotal);
+        }
+      }
+      for (const item of notaFiscalPublicTotals) {
+        if (item.valid && !item.hasError && !publicNfNewServiceIdsRef.current.has(item.serviceId)) {
+          publicNfBaselineTotalsRef.current.set(item.serviceId, item.total);
+        }
+      }
+      return;
+    }
+
     let active = true;
+    const currentById = new Map(services.map((service): [string, ServiceRecord] => [service.id, service]));
+
+    const pending = notaFiscalPublicTotals.filter((item) => {
+      // Bloqueia gravação de qualquer cálculo com erro ou valor inválido.
+      if (!item.valid || item.hasError || !Number.isFinite(item.total) || item.total < 0) {
+        return false;
+      }
+
+      const current = currentById.get(item.serviceId);
+      if (!current) return false;
+
+      const roundedTotal = Math.round((item.total + Number.EPSILON) * 100) / 100;
+      const syncKey = `${item.serviceId}::${roundedTotal.toFixed(2)}`;
+
+      if (publicNfInFlightKeysRef.current.has(syncKey)) {
+        return false;
+      }
+
+      const savedTotal =
+        typeof current.publicNotaFiscalTotal === 'number' && Number.isFinite(current.publicNotaFiscalTotal)
+          ? current.publicNotaFiscalTotal
+          : undefined;
+
+      // Se já corresponde ao valor salvo no documento ou ao último valor sincronizado na sessão, não grava.
+      if (savedTotal !== undefined && Math.abs(savedTotal - roundedTotal) <= 0.009) {
+        publicNfLastSyncedTotalsRef.current.set(item.serviceId, roundedTotal);
+        publicNfBaselineTotalsRef.current.set(item.serviceId, roundedTotal);
+        publicNfNewServiceIdsRef.current.delete(item.serviceId);
+        return false;
+      }
+
+      const lastSynced = publicNfLastSyncedTotalsRef.current.get(item.serviceId);
+      if (lastSynced !== undefined && Math.abs(lastSynced - roundedTotal) <= 0.009) {
+        return false;
+      }
+
+      // Evita atualizar em massa documentos antigos na abertura ou quando o snapshot remoto
+      // de serviços chega depois dos dados financeiros: só grava quando houve mudança real
+      // em relação à linha de base já memorizada para o serviço na sessão.
+      const baseline = publicNfBaselineTotalsRef.current.get(item.serviceId);
+      if (baseline === undefined) {
+        // Serviço criado nesta sessão precisa publicar o primeiro total, mesmo sem linha de base.
+        if (publicNfNewServiceIdsRef.current.has(item.serviceId)) return true;
+        // Se já havia um total público salvo e o cálculo ficou válido após uma inconsistência,
+        // permite corrigir somente esse documento, sem migrar em massa os demais serviços antigos.
+        if (lastSynced !== undefined && Math.abs(lastSynced - roundedTotal) > 0.009) return true;
+        publicNfBaselineTotalsRef.current.set(item.serviceId, roundedTotal);
+        return false;
+      }
+      return Math.abs(baseline - roundedTotal) > 0.009;
+    });
+
+    if (pending.length === 0) return;
+
     const publishTotals = async () => {
-      const currentById = new Map(services.map((service): [string, ServiceRecord] => [service.id, service]));
-      const pending = notaFiscalPublicTotals.filter((item) => {
-        const current = currentById.get(item.serviceId);
-        return current && Math.abs((current.publicNotaFiscalTotal ?? -1) - item.total) > 0.009;
-      });
       for (const item of pending) {
         if (!active) return;
-        await saveCloudServicePublicNotaFiscalTotal(item.serviceId, item.storeId, item.total);
+        const roundedTotal = Math.round((item.total + Number.EPSILON) * 100) / 100;
+        const syncKey = `${item.serviceId}::${roundedTotal.toFixed(2)}`;
+        publicNfInFlightKeysRef.current.add(syncKey);
+
+        try {
+          const ok = await saveCloudServicePublicNotaFiscalTotal(item.serviceId, item.storeId, roundedTotal);
+          if (ok) {
+            publicNfLastSyncedTotalsRef.current.set(item.serviceId, roundedTotal);
+            publicNfBaselineTotalsRef.current.set(item.serviceId, roundedTotal);
+            publicNfNewServiceIdsRef.current.delete(item.serviceId);
+            if (active) {
+              setServices((prev) => {
+                const idx = prev.findIndex((s) => s.id === item.serviceId);
+                if (idx === -1) return prev;
+                const target = prev[idx];
+                if (
+                  typeof target.publicNotaFiscalTotal === 'number' &&
+                  Math.abs(target.publicNotaFiscalTotal - roundedTotal) <= 0.009
+                ) {
+                  return prev;
+                }
+                const next = [...prev];
+                next[idx] = { ...target, publicNotaFiscalTotal: roundedTotal };
+                return next;
+              });
+            }
+          } else {
+            console.error('[Finance] O Firestore recusou a sincronização de publicNotaFiscalTotal:', {
+              serviceId: item.serviceId,
+              storeId: item.storeId,
+            });
+          }
+        } catch (error) {
+          console.error('[Finance] Falha ao sincronizar publicNotaFiscalTotal:', {
+            serviceId: item.serviceId,
+            storeId: item.storeId,
+            error,
+          });
+        } finally {
+          publicNfInFlightKeysRef.current.delete(syncKey);
+        }
       }
     };
+
     void publishTotals();
     return () => { active = false; };
-  }, [authReady, user?.role, user?.status, financeDataLoaded, financeDataLoading,
-      financeDataError, services, notaFiscalPublicTotals]);
+  }, [
+    authReady,
+    user?.id,
+    user?.role,
+    user?.status,
+    financeDataLoaded,
+    financeDataLoading,
+    financeDataError,
+    services,
+    notaFiscalPublicTotals,
+  ]);
 
   // --- Financial Summary Calculation ---
   const summary: FinancialSummary = useMemo(() => {
+    const safeNonNegative = (value: unknown): number =>
+      typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+
     let totalCharged = 0;
     let totalPaid = 0;
     let totalPending = 0;
     let totalDebits = 0;
 
     filteredServices.forEach((service) => {
-      const charged = service.valueCharged || 0;
-      const paid = service.valuePaid || 0;
-      const debit = service.valueDebit || 0;
+      const charged = safeNonNegative(service.valueCharged);
+      const paid = safeNonNegative(service.valuePaid);
+      const debit = safeNonNegative(service.valueDebit);
       totalCharged += charged;
       totalPaid += paid;
       totalDebits += debit;
@@ -1412,27 +1702,25 @@ export default function App() {
 
     if (isClient) {
       // Cliente recebe somente o total agregado, sem a composição interna.
-      totalNotaFiscal = filteredServices.reduce((sum, service) =>
-        sum + (Number.isFinite(service.publicNotaFiscalTotal)
-          ? Math.max(0, service.publicNotaFiscalTotal || 0)
-          : Math.max(0, service.valueDebit || 0) * 1.38), 0);
-    } else {
-      const settings: FinanceSettings = financeSettings ?? {
-        enabled: false, ratePercent: 38, intervalDays: 30,
-      };
-      const asOfDate = new Date().toISOString();
-      for (const service of filteredServices) {
-        const legacyBase = Math.max(0, service.valueDebit || 0);
-        totalNotaFiscalBase += legacyBase;
-        totalImpostoNF += legacyBase * 0.38;
-        const linkedPurchases = materialPurchases.filter(
-          (purchase) => purchase.serviceId === service.id && purchase.storeId === service.storeId
-        );
-        for (const purchase of linkedPurchases) {
-          const balance = calculateMaterialPurchaseBalance(purchase, settings, asOfDate, financialPayments);
-          totalNotaFiscalBase += balance.baseAmount;
-          totalImpostoNF += balance.appliedInterest + balance.projectedInterest;
+      totalNotaFiscal = filteredServices.reduce((sum, service) => {
+        try {
+          if (typeof service.publicNotaFiscalTotal === 'number' && Number.isFinite(service.publicNotaFiscalTotal) && service.publicNotaFiscalTotal >= 0) {
+            return sum + service.publicNotaFiscalTotal;
+          }
+          const debit = safeNonNegative(service.valueDebit);
+          return sum + debit * 1.38;
+        } catch (error) {
+          console.error('[Finance] Falha ao somar Nota Fiscal do cliente:', { serviceId: service.id, error });
+          return sum;
         }
+      }, 0);
+    } else {
+      // Reaproveita os resultados já validados e protegidos contra exceções de notaFiscalComputation.
+      for (const service of filteredServices) {
+        const entry = notaFiscalComputation.byServiceId.get(service.id);
+        if (!entry || !entry.valid || entry.hasError) continue;
+        totalNotaFiscalBase += entry.base;
+        totalImpostoNF += entry.surcharge;
       }
       totalNotaFiscal = totalNotaFiscalBase + totalImpostoNF;
     }
@@ -1451,7 +1739,7 @@ export default function App() {
       totalNotaFiscalBase: isClient ? 0 : totalNotaFiscalBase,
       totalImpostoNF: isClient ? 0 : totalImpostoNF,
     };
-  }, [filteredServices, isClient, materialPurchases, financialPayments, financeSettings]);
+  }, [filteredServices, isClient, notaFiscalComputation]);
 
   const overduePendingSummary = useMemo(() => {
     return getOverduePendingSummary(userServices, 30);
@@ -1624,6 +1912,8 @@ export default function App() {
       };
       newRecord = finalizePaidServiceRecord(newRecord, undefined, user?.email || 'Administrador', targetStore);
 
+      // Marca o serviço recém-criado para publicar seu primeiro total público após o cálculo financeiro.
+      publicNfNewServiceIdsRef.current.add(newId);
       setServices([newRecord, ...services]);
       saveCloudService(newRecord).catch(() => {});
       playAppNotificationSound('service');
@@ -2640,8 +2930,27 @@ export default function App() {
         {/* ================= PAGE 1: DASHBOARD ================= */}
         {currentPage === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
-            {/* Lembrete AutomÃ¡tico no Dashboard: NotificaÃ§Ã£o Visual Sutil para ServiÃ§os Pendentes > 30 dias */}
-            
+            {/* Alerta administrativo quando algum cálculo financeiro foi isolado por inconsistência */}
+            {!isClient && financeCalculationIssues.length > 0 && (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 shadow-2xs"
+              >
+                <p className="font-extrabold">
+                  {financeCalculationIssues.length} inconsistência(s) no cálculo financeiro detectada(s) e isolada(s)
+                </p>
+                <p className="mt-1 text-amber-900">
+                  Os serviços e compras válidos continuam somados normalmente, mas os totais afetados não foram publicados automaticamente para os clientes até conferência.
+                </p>
+                <ul className="mt-1.5 list-disc pl-4 space-y-0.5 text-[11px] text-amber-900">
+                  {financeCalculationIssues.slice(0, 5).map((issue, idx) => (
+                    <li key={`${issue.serviceId}-${issue.purchaseId || 'svc'}-${idx}`}>
+                      {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* Dashboard Financial Summary KPIs */}
             <DashboardKPIs
