@@ -147,7 +147,7 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({
       setPhotos([]);
     }
     setErrorMessage('');
-  }, [serviceToEdit, isOpen, stores, initialStoreId]);
+  }, [serviceToEdit, isOpen, initialStoreId]);
 
   if (!isOpen) return null;
 
@@ -276,17 +276,59 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl my-6 overflow-hidden flex flex-col max-h-[92vh]">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/80">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              {serviceToEdit ? 'Editar Serviço' : 'Novo Registro de Serviço'}
-            </h3>
-            <p className="text-xs text-slate-500">
+        <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-200 bg-slate-50/80">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <h3 className="text-base font-bold text-slate-900 shrink-0">
+                {serviceToEdit ? 'Editar Serviço' : 'Novo Registro de Serviço'}
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5">
+                <label htmlFor="service-execution-status" className="text-[11px] font-bold text-indigo-900 whitespace-nowrap">
+                  Status da execução
+                </label>
+                <select
+                  id="service-execution-status"
+                  value={executionStatus}
+                  onChange={(e) => {
+                    const next = e.target.value as 'iniciado' | 'pendente' | 'finalizado';
+                    setExecutionStatus(next);
+                    if (next === 'finalizado') setProgressPercent(100);
+                    if (next === 'iniciado' && progressPercent === 100) setProgressPercent(0);
+                  }}
+                  className="max-w-[145px] rounded-md border border-indigo-200 bg-white px-2 py-1 text-xs font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="iniciado">Iniciado</option>
+                  <option value="pendente">Pendente</option>
+                  <option value="finalizado">Finalizado</option>
+                </select>
+                {executionStatus === 'pendente' && (
+                  <div className="flex items-center gap-2 min-w-[130px]">
+                    <input
+                      aria-label="Progresso da execução"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={progressPercent}
+                      onChange={(e) => setProgressPercent(Number(e.target.value))}
+                      className="w-20 accent-indigo-600"
+                    />
+                    <strong className="text-xs tabular-nums text-indigo-700">{progressPercent}%</strong>
+                  </div>
+                )}
+                {executionStatus === 'finalizado' && (
+                  <strong className="text-xs text-emerald-700">100%</strong>
+                )}
+              </div>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
               Preencha os dados do serviço, valores financeiros e anexe fotos.
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Fechar formulário"
             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition"
           >
             <X className="w-5 h-5" />
@@ -726,48 +768,6 @@ export const ServiceModal: React.FC<ServiceModalProps> = ({
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg text-slate-800 focus:bg-white focus:ring-2 focus:ring-sky-500 transition"
               />
             </div>
-          </div>
-
-          {/* Status operacional do serviço */}
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-3">
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Status de Execução do Serviço</label>
-              <select
-                value={executionStatus}
-                onChange={(e) => {
-                  const next = e.target.value as 'iniciado' | 'pendente' | 'finalizado';
-                  setExecutionStatus(next);
-                  if (next === 'finalizado') setProgressPercent(100);
-                  if (next === 'iniciado' && progressPercent === 100) setProgressPercent(0);
-                }}
-                className="w-full px-3 py-2 bg-white border border-indigo-200 rounded-lg text-slate-800 font-semibold focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="iniciado">Iniciado</option>
-                <option value="pendente">Pendente</option>
-                <option value="finalizado">Finalizado</option>
-              </select>
-            </div>
-            {executionStatus === 'pendente' && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">Progresso da execução</label>
-                  <strong className="text-xs text-indigo-700">{progressPercent}%</strong>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value={progressPercent}
-                  onChange={(e) => setProgressPercent(Number(e.target.value))}
-                  className="w-full accent-indigo-600"
-                />
-                <div className="h-2 rounded-full bg-indigo-100 overflow-hidden">
-                  <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: progressPercent + '%' }} />
-                </div>
-              </div>
-            )}
-            {executionStatus === 'finalizado' && <p className="text-xs font-semibold text-emerald-700">Execução concluída — 100%.</p>}
           </div>
 
           {/* Photo Upload Section */}
