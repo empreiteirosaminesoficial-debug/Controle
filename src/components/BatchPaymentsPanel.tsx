@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Circle, ListChecks, UserRound, Wallet } from 'lucide-react';
 import type { PaymentMethod, ServiceRecord } from '../types';
 import { formatCurrency } from '../utils/formatters';
@@ -20,7 +20,7 @@ interface BatchPaymentsPanelProps {
   ) => Promise<boolean>;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => {\n  const now = new Date();\n  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);\n};
 
 export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services, onConfirm }) => {
   const [selectionMode, setSelectionMode] = useState<'unitaria' | 'multipla'>('multipla');
@@ -38,6 +38,10 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
   );
   const selectedLaborBalance = selectedServices.reduce((sum, item) => sum + item.laborBalance, 0);
   const selectedMaterialBalance = selectedServices.reduce((sum, item) => sum + item.materialBalance, 0);
+
+  useEffect(() => {
+    setSelectedIds(current => current.filter(id => services.some(item => item.service.id === id)));
+  }, [services]);
 
   const toggleService = (id: string) => {
     setSelectedIds(current => {
@@ -105,6 +109,11 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
         </div>
       </div>
 
+      {services.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+          Não há serviços com saldo em aberto nos filtros atuais.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {services.map(({ service, laborBalance, materialBalance }) => {
           const selected = selectedIds.includes(service.id);
@@ -126,6 +135,7 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
           );
         })}
       </div>
+      )}
 
       <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
         <div className="flex flex-wrap justify-between gap-2 text-xs">
@@ -139,7 +149,7 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
             </select>
           </label>
           <label className="text-xs font-semibold text-slate-700">Data do recebimento
-            <input type="date" value={paymentDate} onChange={event => setPaymentDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+            <input type="date" value={paymentDate} max={today()} onChange={event => setPaymentDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
           </label>
         </div>
       </div>
