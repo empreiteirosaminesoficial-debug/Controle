@@ -141,6 +141,7 @@ import { Navbar } from './components/Navbar';
 import { AppNavigation } from './components/AppNavigation';
 import { DashboardKPIs } from './components/DashboardKPIs';
 import { BatchPaymentsPanel } from './components/BatchPaymentsPanel';
+import { PaymentHistoryPanel } from './components/PaymentHistoryPanel';
 import { AnalyticsCharts } from './components/AnalyticsCharts';
 import { ServicesTable } from './components/ServicesTable';
 import { ServiceModal } from './components/ServiceModal';
@@ -3445,6 +3446,7 @@ export default function App() {
                 onConfirm={handleConfirmBatchPayment}
               />
             )}
+            <PaymentHistoryPanel services={services} />
           </div>
         )}
 
