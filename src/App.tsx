@@ -1544,7 +1544,6 @@ export default function App() {
       publicNfBaselineTotalsRef.current.clear();
       publicNfLastSyncedTotalsRef.current.clear();
       publicNfInFlightKeysRef.current.clear();
-      publicNfFailedKeysRef.current.clear();
 
       for (const service of services) {
         if (typeof service.publicNotaFiscalTotal === 'number' && Number.isFinite(service.publicNotaFiscalTotal)) {
@@ -1556,7 +1555,6 @@ export default function App() {
           publicNfBaselineTotalsRef.current.set(item.serviceId, item.total);
         }
       }
-      return;
     }
 
     let active = true;
