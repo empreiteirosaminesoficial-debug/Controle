@@ -19,6 +19,7 @@ interface DashboardKPIsProps {
   isClient?: boolean;
   selectedStoreName?: string;
   selectedMonthName?: string;
+  filterContextLabel?: string;
   overduePendingCount?: number;
   onFilterOverduePending?: () => void;
   onOpenFirebaseBackupSchedule?: () => void;
@@ -30,6 +31,7 @@ export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
   isClient = false,
   selectedStoreName,
   selectedMonthName,
+  filterContextLabel = 'Dashboard',
   overduePendingCount = 0,
   onFilterOverduePending,
   onOpenFirebaseBackupSchedule,
@@ -41,7 +43,7 @@ export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         {(selectedStoreName || selectedMonthName) ? (
           <div className="flex items-center gap-2 text-xs text-slate-600 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-2xs">
-            <span className="font-semibold text-slate-700">Filtro ativo no Dashboard:</span>
+            <span className="font-semibold text-slate-700">Filtro ativo em {filterContextLabel}:</span>
             {selectedStoreName && (
               <span className="bg-sky-100 text-sky-800 px-2 py-0.5 rounded-md font-medium">
                 Loja: {selectedStoreName}
