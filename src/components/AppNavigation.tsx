@@ -10,6 +10,7 @@ import {
   Wallet,
   Building2,
   FileSpreadsheet,
+  FilePlus2,
 } from 'lucide-react';
 import { AppPage } from '../types';
 
@@ -92,6 +93,12 @@ export const NAV_ITEMS: NavItemConfig[] = [
     description: 'Consulta, filtros e exportacao de servicos e visitas',
   },
   {
+    id: 'gerador-pdf',
+    label: 'Gerador PDF',
+    icon: FilePlus2,
+    description: 'Criação de orçamentos, relatórios técnicos, recibos e documentos em PDF',
+  },
+  {
     id: 'empresa',
     label: 'Nossa Empresa',
     icon: Building2,
@@ -107,7 +114,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
 }) => {
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     // Admin-only pages are completely hidden from the client portal
-    if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos' || item.id === 'financeiro')) {
+    if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos' || item.id === 'financeiro' || item.id === 'gerador-pdf')) {
       return false;
     }
     return true;
