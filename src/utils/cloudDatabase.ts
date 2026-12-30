@@ -1061,6 +1061,32 @@ export function listenCloudStores(callback: (stores: StoreProfile[]) => void): U
 /**
  * Salva ou atualiza um serviço no Firestore imediatamente
  */
+/**
+ * Publica somente o total final da Nota Fiscal no documento do serviço.
+ * A base, os juros e os rateios continuam exclusivamente em financialRecords.
+ * O cliente recebe apenas o total agregado, sem acesso à composição interna.
+ */
+export async function saveCloudServicePublicNotaFiscalTotal(
+  serviceId: string,
+  storeId: string,
+  total: number
+): Promise<boolean> {
+  if (!isAuthorizedFinanceAdmin() || !serviceId || !storeId || !Number.isFinite(total) || total < 0) {
+    return false;
+  }
+  try {
+    await setDoc(doc(db, SERVICES_COLLECTION, serviceId), {
+      id: serviceId,
+      storeId,
+      publicNotaFiscalTotal: Math.round((total + Number.EPSILON) * 100) / 100,
+    }, { merge: true });
+    return true;
+  } catch (error) {
+    console.error('[Finance] Falha ao atualizar total público da Nota Fiscal:', error);
+    return false;
+  }
+}
+
 export async function saveCloudService(service: ServiceRecord): Promise<boolean> {
   if (!service || !service.id || !service.storeId) return false;
   try {
