@@ -330,7 +330,12 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
                     <tr key={service.id} className="border-t border-slate-100">
                       <td className="p-2 whitespace-nowrap">{service.date}</td>
                       <td className="p-2">{service.storeName}</td>
-                      <td className="p-2">{service.serviceTitle || service.description}</td>
+                      <td className="p-2">
+                        <div>{service.serviceTitle || service.description}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, service.progressPercent || 0))}%)` : 'Iniciado'}
+                        </div>
+                      </td>
                       <td className="p-2 text-right whitespace-nowrap">{formatCurrency(service.valueCharged)}</td>
                     </tr>
                   ))}
