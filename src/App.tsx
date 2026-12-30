@@ -3141,6 +3141,31 @@ export default function App() {
           </div>
         )}
 
+        {/* ================= PAGE PAGAMENTOS: RESUMO DO DASHBOARD ================= */}
+        {currentPage === 'pagamentos' && !isClient && (
+          <div className="space-y-5 animate-in fade-in duration-200">
+            <header className="flex flex-col gap-1">
+              <h1 className="text-2xl sm:text-3xl font-black text-slate-900">Pagamentos</h1>
+              <p className="text-sm text-slate-500">
+                Resumo dos valores cobrados, recebidos, pendentes e da Nota Fiscal.
+              </p>
+            </header>
+
+            <DashboardKPIs
+              summary={summary}
+              isClient={false}
+              selectedStoreName={activeStore?.nomeFantasia}
+              selectedMonthName={monthFilter !== 'todos' ? monthFilter : undefined}
+              filterContextLabel="Pagamentos"
+              overduePendingCount={overduePendingSummary.count}
+              onFilterOverduePending={() => {
+                setCurrentPage('servicos');
+                handleFilterOverduePending();
+              }}
+            />
+          </div>
+        )}
+
         {/* ================= PAGE 2: OBRAS ================= */}
         {currentPage === 'obras' && (
           <div className="animate-in fade-in duration-200">
