@@ -1796,7 +1796,6 @@ export default function App() {
       return;
     }
     const now = new Date().toISOString();
-    const today = now.slice(0, 10);
     const totalDue = (service.valueCharged || 0) + (service.valueDebit || 0);
     let paymentHistory: PaymentInstallment[] = service.paymentHistory?.length
       ? [...service.paymentHistory]
