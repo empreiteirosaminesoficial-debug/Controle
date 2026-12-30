@@ -2186,6 +2186,13 @@ export default function App() {
     ) return false;
 
     const now = new Date().toISOString();
+    const todayDate = now.slice(0, 10);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate) ||
+        !Number.isFinite(new Date(`${paymentDate}T12:00:00`).getTime()) ||
+        paymentDate > todayDate) {
+      throw new Error('Informe uma data de recebimento válida, igual ou anterior a hoje.');
+    }
+    const paymentEventDate = new Date(`${paymentDate}T23:59:59.999`).toISOString();
     const paymentId = `finpay_batch_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
     const selectedIdSet = new Set(selectedServiceIds);
     const selectedServices = services.filter(service =>
@@ -2212,6 +2219,15 @@ export default function App() {
         asOfDate: now
       });
 
+      for (const allocation of allocations) {
+        if (allocation.sourceType === 'material_purchase') {
+          const purchase = materialPurchases.find(item => item.id === allocation.sourceId);
+          if (purchase && paymentDate < purchase.createdAt.slice(0, 10)) {
+            throw new Error('A data do recebimento não pode ser anterior à data da compra de material abatida.');
+          }
+        }
+      }
+
       const allocationsByStore = new Map<string, PaymentAllocationRecord[]>();
       allocations.forEach(allocation => {
         const list = allocationsByStore.get(allocation.storeId) || [];
@@ -2227,7 +2243,7 @@ export default function App() {
           storeId,
           amount: Math.round(storeAllocations.reduce((sum, item) => sum + item.amount, 0) * 100) / 100,
           method,
-          date: paymentDate,
+          date: paymentEventDate,
           recordedAt: now,
           allocations: storeAllocations
         });
