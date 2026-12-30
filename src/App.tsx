@@ -2187,7 +2187,7 @@ export default function App() {
 
     const now = new Date().toISOString();
     const todayDate = now.slice(0, 10);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDate) ||
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) ||
         !Number.isFinite(new Date(`${paymentDate}T12:00:00`).getTime()) ||
         paymentDate > todayDate) {
       throw new Error('Informe uma data de recebimento válida, igual ou anterior a hoje.');
