@@ -39,6 +39,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
 
   // Login form state
   const [loginError, setLoginError] = useState('');
+  const [pendingApproval, setPendingApproval] = useState(false);
 
   // Register form state
 
@@ -52,6 +53,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
   const handleClientTabClick = () => {
     setActiveTab('client');
     setLoginError('');
+    setPendingApproval(false);
   };
 
   // Verifica retorno de login com Google via redirect em navegadores móveis/PWA
@@ -67,7 +69,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
             return;
           }
           if (res.profile.status === 'pending') {
-            setLoginError('Conta Google identificada. O acesso aos dados aguarda aprovação do administrador.');
+            setPendingApproval(true);
+            setLoginError('');
           } else if (res.profile.role === 'admin' && res.profile.status === 'active') {
             onLogin(res.profile);
           } else if (res.profile.role === 'client' && res.profile.status === 'active') {
@@ -92,6 +95,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
   const handleGoogleLogin = async () => {
     setIsGoogleLoading(true);
     setLoginError('');
+    setPendingApproval(false);
     try {
       const res = await executeGoogleLogin();
       if (res.success && res.profile) {
@@ -101,7 +105,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
           return;
         }
         if (res.profile.status === 'pending') {
-          setLoginError('Conta Google identificada. O acesso aos dados aguarda aprovação do administrador.');
+          setPendingApproval(true);
+          setLoginError('');
         } else if (res.profile.role === 'admin' && res.profile.status === 'active') {
           onLogin(res.profile);
         } else if (res.profile.role === 'client' && res.profile.status === 'active') {
@@ -201,37 +206,37 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onLogin }) => {
           {activeTab === 'client' && (
             <div className="space-y-4">
 
-              {/* Botão Oficial de Login com Perfil do Google */}
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  disabled={isGoogleLoading}
-                  onClick={handleGoogleLogin}
-                  className="w-full py-3 px-4 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-bold text-xs sm:text-sm rounded-2xl border border-slate-300 shadow-xs hover:shadow-sm transition flex items-center justify-center gap-3 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed group"
-                >
-                  {isGoogleLoading ? (
-                    <RefreshCw className="w-5 h-5 text-emerald-600 animate-spin" />
-                  ) : (
-                    <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.66v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.15z"/>
-                      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.24v3.15C3.26 21.36 7.33 24 12 24z"/>
-                      <path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.24C.45 8.16 0 9.97 0 12c0 2.03.45 3.84 1.24 5.42l4.04-3.15z"/>
-                      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.24 6.58l4.04 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/>
-                    </svg>
-                  )}
-                  <span>
-                    {isGoogleLoading ? 'Conectando à sua Conta Google...' : 'Entrar com perfil do Google'}
-                  </span>
-                </button>
-
-              </div>
-
-              {loginError && (
-                <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold rounded-xl flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>{loginError}</span>
+              {pendingApproval ? (
+                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 space-y-3">
+                  <div className="flex items-center gap-2 text-amber-900">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                    <h3 className="font-extrabold text-sm">Cadastro recebido — aguardando liberação</h3>
+                  </div>
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    Sua conta Google foi identificada. O administrador ainda precisa aprovar o acesso ao estabelecimento.
+                    Enquanto isso, os dados e informações financeiras permanecem protegidos.
+                  </p>
+                  <ol className="list-decimal pl-5 text-xs text-amber-900 space-y-1">
+                    <li>Aguarde a análise e a liberação pelo administrador.</li>
+                    <li>Confira o e-mail associado à sua conta Google para receber a confirmação.</li>
+                    <li>Depois da liberação, volte aqui e verifique seu acesso.</li>
+                  </ol>
+                  <button
+                    type="button"
+                    disabled={isGoogleLoading}
+                    onClick={handleGoogleLogin}
+                    className="w-full py-2.5 px-4 bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isGoogleLoading ? 'animate-spin' : ''}`} />
+                    {isGoogleLoading ? 'Verificando liberação...' : 'Verificar se meu acesso foi liberado'}
+                  </button>
                 </div>
-              )}
+              ) : (
+                <div className="space-y-3">
+                  {/* Botão Oficial de Login com Perfil do Google */}
+                  <div>
+                    <button              )}
+
               <p className="text-xs text-slate-600 leading-relaxed">
                 O acesso é solicitado exclusivamente com uma conta Google. CPF/CNPJ serve para identificar o estabelecimento e nunca substitui a autenticação nem libera acesso automaticamente.
               </p>
