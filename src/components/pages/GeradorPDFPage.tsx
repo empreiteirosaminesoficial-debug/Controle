@@ -85,7 +85,7 @@ const emptyForm = (): DocumentForm => ({
 });
 
 function parsePhotoLinks(value: string): string[] {
-  return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  return value.split(/\r?\n/).map((item) => item.trim()).filter((item) => /^https?:\/\//i.test(item)).slice(0, 8);
 }
 
 function createPdf(data: DocumentForm): jsPDF {
@@ -310,7 +310,7 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
       purpose: visit.purpose || current.purpose,
       reference: visit.notificationTitle || current.reference,
       description: visit.notes || current.description,
-      photoLinks: (visit.photos || []).join('\n'),
+      photoLinks: (visit.photos || []).filter((photo) => /^https?:\/\//i.test(photo)).slice(0, 8).join('\n'),
       storeId: visit.storeId || current.storeId,
     }));
   };
