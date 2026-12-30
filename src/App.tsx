@@ -125,6 +125,7 @@ import {
   fetchCloudFinancialPayments,
   loadCloudFinanceSettings,
   saveCloudFinancialPayment,
+  saveCloudFinancialPayments,
   saveCloudFinanceSettings
 } from './utils/cloudDatabase';
 import {
@@ -2229,18 +2230,11 @@ export default function App() {
         });
       }
 
-      // Registra primeiro os documentos financeiros privados. IDs determinísticos por loja
-      // mantêm cada rateio agrupado e impedem que as parcelas se misturem entre lojas.
-      const persistedRecords: FinancialPaymentRecord[] = [];
-      for (const record of pendingRecords) {
-        const saved = await saveCloudFinancialPayment(record);
-        if (!saved) break;
-        persistedRecords.push(record);
-      }
-
-      if (persistedRecords.length === 0) return false;
-
-      const persistedStoreIds = new Set(persistedRecords.map(record => record.storeId));
+      // Grava todos os documentos do rateio em uma única operação atômica:
+      // ou todos os grupos por loja são persistidos, ou nenhum é confirmado.
+      const allSaved = await saveCloudFinancialPayments(pendingRecords);
+      if (!allSaved) return false;
+      const persistedRecords = pendingRecords;
       const persistedServiceIds = new Set(
         persistedRecords.flatMap(record => record.allocations.map(allocation => allocation.serviceId))
       );
