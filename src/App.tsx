@@ -2557,21 +2557,14 @@ export default function App() {
     }} stores={stores} />;
   }
 
-  // Tela offline exclusiva do cliente. O ADM mantém o comportamento normal.
+  // Tela offline exclusiva do ADM: exibe somente o ícone de conexão.
   if (user?.role === 'admin' && syncStatus === 'offline') {
     return (
-      <div className="min-h-[100dvh] w-full flex flex-col items-center justify-center bg-white px-6 text-center">
-        <img
-          src={getAppLogoUrl()}
-          alt="Logo"
-          className="mb-8 max-h-36 max-w-[220px] object-contain"
+      <div className="min-h-[100dvh] w-full flex items-center justify-center bg-white">
+        <WifiOff
+          className="w-12 h-12 text-slate-500"
+          aria-label="Sem conexão"
         />
-        <p className="text-lg font-semibold text-slate-800">
-          Sem conexão com a internet
-        </p>
-        <p className="mt-2 text-sm text-slate-500">
-          Última atualização salva
-        </p>
       </div>
     );
   }
