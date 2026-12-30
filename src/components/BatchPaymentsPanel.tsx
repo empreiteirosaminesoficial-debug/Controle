@@ -20,7 +20,10 @@ interface BatchPaymentsPanelProps {
   ) => Promise<boolean>;
 }
 
-const today = () => {\n  const now = new Date();\n  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);\n};
+const today = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
 
 export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services, onConfirm }) => {
   const [selectionMode, setSelectionMode] = useState<'unitaria' | 'multipla'>('multipla');
