@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   LayoutDashboard,
   HardHat,
@@ -11,6 +11,7 @@ import {
   Building2,
   FileSpreadsheet,
   FilePlus2,
+  ChevronDown,
 } from 'lucide-react';
 import { AppPage } from '../types';
 
@@ -112,6 +113,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
   counts,
   isClient = false,
 }) => {
+  const [isFinanceiroMenuOpen, setIsFinanceiroMenuOpen] = useState(false);
   const visibleNavItems = NAV_ITEMS.filter((item) => {
     // Admin-only pages are completely hidden from the client portal
     if (isClient && (item.id === 'configuracao' || item.id === 'clientes' || item.id === 'pagamentos' || item.id === 'financeiro' || item.id === 'gerador-pdf')) {
@@ -127,6 +129,71 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
     >
       <div className="flex items-center gap-1.5 min-w-max">
         {visibleNavItems.map((item) => {
+          // No portal administrativo, estas páginas ficam agrupadas dentro de Financeiro.
+          if (!isClient && ['pagamentos', 'comprovantes', 'relatorios'].includes(item.id)) {
+            return null;
+          }
+
+          if (!isClient && item.id === 'financeiro') {
+            const FinanceiroIcon = item.icon;
+            const isFinanceiroActive = ['financeiro', 'pagamentos', 'relatorios', 'comprovantes'].includes(currentPage);
+            const financeiroSubItems = [
+              { id: 'financeiro' as AppPage, label: 'Visão geral', icon: Wallet },
+              { id: 'pagamentos' as AppPage, label: 'Pagamentos', icon: CreditCard },
+              { id: 'relatorios' as AppPage, label: 'Relatórios', icon: FileSpreadsheet },
+              { id: 'comprovantes' as AppPage, label: 'Comprovantes', icon: Receipt },
+            ];
+
+            return (
+              <div key={item.id} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setIsFinanceiroMenuOpen((open) => !open)}
+                  aria-expanded={isFinanceiroMenuOpen}
+                  aria-haspopup="true"
+                  className={`relative flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
+                    isFinanceiroActive
+                      ? 'bg-linear-to-r from-[#14532d] to-[#166534] text-white shadow-md shadow-emerald-900/25 ring-2 ring-emerald-600/40 border border-emerald-600/40'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 active:scale-95'
+                  }`}
+                  title="Abrir opções do Financeiro"
+                >
+                  <FinanceiroIcon className={`w-4 h-4 shrink-0 ${isFinanceiroActive ? 'text-amber-300' : 'text-slate-500'}`} />
+                  <span className="tracking-tight whitespace-nowrap">Financeiro</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isFinanceiroMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isFinanceiroMenuOpen && (
+                  <div className="flex items-center gap-1 rounded-xl border border-emerald-100 bg-emerald-50/80 p-1">
+                    {financeiroSubItems.map((subItem) => {
+                      const SubIcon = subItem.icon;
+                      const isSubActive = currentPage === subItem.id;
+                      return (
+                        <button
+                          key={subItem.id}
+                          type="button"
+                          onClick={() => {
+                            onPageChange(subItem.id);
+                            setIsFinanceiroMenuOpen(false);
+                          }}
+                          aria-current={isSubActive ? 'page' : undefined}
+                          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                            isSubActive
+                              ? 'bg-emerald-800 text-white shadow-sm'
+                              : 'text-emerald-950 hover:bg-white'
+                          }`}
+                        >
+                          <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                          {subItem.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
           const Icon = item.icon;
           const isActive = currentPage === item.id;
           const displayLabel = isClient
