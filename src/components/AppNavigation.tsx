@@ -151,7 +151,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
                   onClick={() => setIsFinanceiroMenuOpen((open) => !open)}
                   aria-expanded={isFinanceiroMenuOpen}
                   aria-haspopup="true"
-                  className={`relative flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
+                  className={`relative flex items-center justify-center gap-0 sm:gap-2 px-2.5 sm:px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
                     isFinanceiroActive
                       ? 'bg-linear-to-r from-[#14532d] to-[#166534] text-white shadow-md shadow-emerald-900/25 ring-2 ring-emerald-600/40 border border-emerald-600/40'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 active:scale-95'
@@ -159,7 +159,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
                   title="Abrir opções do Financeiro"
                 >
                   <FinanceiroIcon className={`w-4 h-4 shrink-0 ${isFinanceiroActive ? 'text-amber-300' : 'text-slate-500'}`} />
-                  <span className="tracking-tight whitespace-nowrap">Financeiro</span>
+                  <span className="hidden sm:inline tracking-tight whitespace-nowrap">Financeiro</span>
                   <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isFinanceiroMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
@@ -171,20 +171,22 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
                       return (
                         <button
                           key={subItem.id}
+                          aria-label={subItem.label}
+                          title={subItem.label}
                           type="button"
                           onClick={() => {
                             onPageChange(subItem.id);
                             setIsFinanceiroMenuOpen(false);
                           }}
                           aria-current={isSubActive ? 'page' : undefined}
-                          className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                          className={`flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
                             isSubActive
                               ? 'bg-emerald-800 text-white shadow-sm'
                               : 'text-emerald-950 hover:bg-white'
                           }`}
                         >
-                          <SubIcon className="w-3.5 h-3.5 shrink-0" />
-                          {subItem.label}
+                          <SubIcon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">{subItem.label}</span>
                         </button>
                       );
                     })}
@@ -215,6 +217,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
             <button
               key={item.id}
               id={`nav-btn-${item.id}`}
+              aria-label={displayLabel}
               type="button"
               onClick={() => onPageChange(item.id)}
               className={`relative flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
@@ -224,8 +227,8 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
               }`}
               title={`${displayLabel} ${countToDisplay !== undefined ? `(${countToDisplay})` : ''}`}
             >
-              <Icon className={`w-4 h-4 shrink-0 transition-transform ${isActive ? 'scale-110 text-amber-300' : 'text-slate-500'}`} />
-              <span className="tracking-tight whitespace-nowrap">{displayLabel}</span>
+              <Icon className={`w-5 h-5 sm:w-4 sm:h-4 shrink-0 transition-transform ${isActive ? 'scale-110 text-amber-300' : 'text-slate-500'}`} />
+              <span className="hidden sm:inline tracking-tight whitespace-nowrap">{displayLabel}</span>
 
               {typeof countToDisplay === 'number' && countToDisplay > 0 && (
                 <span
