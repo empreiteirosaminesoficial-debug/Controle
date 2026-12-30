@@ -2,10 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, deleteDoc, doc, getDocsFromServer, limit, orderBy, query } from 'firebase/firestore';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { AlertCircle, CalendarDays, Download, FilePlus2, FileText, History, Loader2, Plus, Printer, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { AlertCircle, CalendarDays, Download, FilePlus2, FileText, History, Loader2, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { db, auth } from '../../lib/firebase';
 import { ServiceRecord, StoreProfile, UserProfile, VisitaRecord } from '../../types';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency } from '../../utils/formatters';
 
 type DocumentType = 'orcamento' | 'visita' | 'servico' | 'laudo' | 'recibo' | 'personalizado';
 type QuoteItem = { description: string; quantity: number; unit: string; unitPrice: number };
@@ -252,7 +252,8 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const isAdmin = user?.role === 'admin' && auth.currentUser?.email?.toLowerCase() === ADMIN_EMAIL && auth.currentUser.emailVerified;
+  const firebaseUser = auth.currentUser;
+  const isAdmin = user?.role === 'admin' && firebaseUser?.email?.toLowerCase() === ADMIN_EMAIL && firebaseUser?.emailVerified === true;
 
   const loadHistory = useCallback(async () => {
     if (!isAdmin) return;
@@ -271,7 +272,6 @@ export const GeradorPDFPage: React.FC<GeradorPDFPageProps> = ({ user, stores, se
 
   useEffect(() => { void loadHistory(); }, [loadHistory]);
 
-  const selectedStore = useMemo(() => stores.find((store) => store.id === form.storeId), [stores, form.storeId]);
   const subtotal = useMemo(() => form.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0), [form.items]);
   const total = Math.max(0, subtotal - (Number(form.discount) || 0));
 
