@@ -359,6 +359,7 @@ export type AppPage =
   | 'comprovantes'
   | 'empresa'
   | 'relatorios'
+  | 'gerador-pdf'
   | 'configuracao';
 
 export type ObraStatus = 'planejamento' | 'em_andamento' | 'pausada' | 'concluida';
