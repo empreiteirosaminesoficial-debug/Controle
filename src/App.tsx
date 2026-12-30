@@ -103,6 +103,7 @@ import {
   deleteCloudNotification,
   listenCloudNotifications,
   saveCloudService,
+  saveCloudServicePublicNotaFiscalTotal,
   deleteCloudService,
   listenCloudServices,
   saveCloudStore,
@@ -131,7 +132,8 @@ import {
 import {
   allocateLaborPayment,
   allocateMaterialPayment,
-  calculateServiceFinancialBalance
+  calculateServiceFinancialBalance,
+  calculateMaterialPurchaseBalance
 } from './utils/financeCalculations';
 
 // Components
@@ -287,6 +289,7 @@ export default function App() {
   const [financialPayments, setFinancialPayments] = useState<FinancialPaymentRecord[]>([]);
   const [financeSettings, setFinanceSettings] = useState<FinanceSettings | null>(null);
   const [financeDataLoading, setFinanceDataLoading] = useState(false);
+  const [financeDataLoaded, setFinanceDataLoaded] = useState(false);
   const [financeDataError, setFinanceDataError] = useState<string | null>(null);
 
   // --- Filter & Search States ---
@@ -390,6 +393,7 @@ export default function App() {
       setFinancialPayments([]);
       setFinanceSettings(null);
       setFinanceDataLoading(false);
+      setFinanceDataLoaded(false);
       setFinanceDataError(null);
       setPixConfig(DEFAULT_PIX_CONFIG);
       setSyncLogs([]);
@@ -500,6 +504,7 @@ export default function App() {
       setFinancialPayments([]);
       setFinanceSettings(null);
       setFinanceDataLoading(false);
+      setFinanceDataLoaded(false);
       setFinanceDataError(null);
       return;
     }
@@ -507,6 +512,7 @@ export default function App() {
     const uid = user.id;
     let active = true;
     setFinanceDataLoading(true);
+    setFinanceDataLoaded(false);
     setFinanceDataError(null);
 
     const loadPrivateFinanceData = async () => {
@@ -528,12 +534,14 @@ export default function App() {
         setMaterialPurchases(purchases);
         setFinancialPayments(payments);
         setFinanceSettings(settings);
+        setFinanceDataLoaded(true);
       } catch (error) {
         console.error('[Finance] Falha ao carregar dados financeiros privados:', error);
         if (active && auth.currentUser?.uid === uid) {
           setMaterialPurchases([]);
           setFinancialPayments([]);
           setFinanceSettings(null);
+          setFinanceDataLoaded(false);
           setFinanceDataError(error instanceof Error ? error.message : 'Não foi possível carregar os registros financeiros.');
         }
       } finally {
@@ -1334,6 +1342,54 @@ export default function App() {
     return Array.from(new Set(userServices.map(s => s.date.slice(0, 7)))).sort().reverse();
   }, [userServices]);
 
+  // Calcula a composição da Nota Fiscal com os registros privados do ADM.
+  // Somente o total final é sincronizado no serviço para leitura pelo cliente.
+  const notaFiscalPublicTotals = useMemo(() => {
+    if (isClient) return [];
+    const settings: FinanceSettings = financeSettings ?? {
+      enabled: false, ratePercent: 38, intervalDays: 30,
+    };
+    const asOfDate = new Date().toISOString();
+    return services.map((service) => {
+      const linkedPurchases = materialPurchases.filter(
+        (purchase) => purchase.serviceId === service.id && purchase.storeId === service.storeId
+      );
+      const legacyBase = Math.max(0, service.valueDebit || 0);
+      let base = legacyBase;
+      let surcharge = legacyBase * 0.38;
+      for (const purchase of linkedPurchases) {
+        const balance = calculateMaterialPurchaseBalance(purchase, settings, asOfDate, financialPayments);
+        base += balance.baseAmount;
+        surcharge += balance.appliedInterest + balance.projectedInterest;
+      }
+      return {
+        serviceId: service.id,
+        storeId: service.storeId,
+        total: Math.round((base + surcharge + Number.EPSILON) * 100) / 100,
+      };
+    });
+  }, [services, materialPurchases, financialPayments, financeSettings, isClient]);
+
+  useEffect(() => {
+    if (!authReady || user?.role !== 'admin' || user.status !== 'active' ||
+      !financeDataLoaded || financeDataLoading || financeDataError) return;
+    let active = true;
+    const publishTotals = async () => {
+      const currentById = new Map(services.map((service) => [service.id, service]));
+      const pending = notaFiscalPublicTotals.filter((item) => {
+        const current = currentById.get(item.serviceId);
+        return current && Math.abs((current.publicNotaFiscalTotal ?? -1) - item.total) > 0.009;
+      });
+      for (const item of pending) {
+        if (!active) return;
+        await saveCloudServicePublicNotaFiscalTotal(item.serviceId, item.storeId, item.total);
+      }
+    };
+    void publishTotals();
+    return () => { active = false; };
+  }, [authReady, user?.role, user?.status, financeDataLoaded, financeDataLoading,
+      financeDataError, services, notaFiscalPublicTotals]);
+
   // --- Financial Summary Calculation ---
   const summary: FinancialSummary = useMemo(() => {
     let totalCharged = 0;
@@ -1341,27 +1397,50 @@ export default function App() {
     let totalPending = 0;
     let totalDebits = 0;
 
-    filteredServices.forEach((s) => {
-      const charged = s.valueCharged || 0;
-      const paid = s.valuePaid || 0;
-      const debit = s.valueDebit || 0;
-
+    filteredServices.forEach((service) => {
+      const charged = service.valueCharged || 0;
+      const paid = service.valuePaid || 0;
+      const debit = service.valueDebit || 0;
       totalCharged += charged;
       totalPaid += paid;
       totalDebits += debit;
-
       const balance = (charged + debit) - paid;
-      if (balance > 0 && s.paymentStatus !== 'cancelado') {
-        totalPending += balance;
-      }
+      if (balance > 0 && service.paymentStatus !== 'cancelado') totalPending += balance;
     });
+
+    let totalNotaFiscalBase = 0;
+    let totalImpostoNF = 0;
+    let totalNotaFiscal = 0;
+
+    if (isClient) {
+      // Cliente recebe somente o total agregado, sem a composição interna.
+      totalNotaFiscal = filteredServices.reduce((sum, service) =>
+        sum + (Number.isFinite(service.publicNotaFiscalTotal)
+          ? Math.max(0, service.publicNotaFiscalTotal || 0)
+          : Math.max(0, service.valueDebit || 0) * 1.38), 0);
+    } else {
+      const settings: FinanceSettings = financeSettings ?? {
+        enabled: false, ratePercent: 38, intervalDays: 30,
+      };
+      const asOfDate = new Date().toISOString();
+      for (const service of filteredServices) {
+        const legacyBase = Math.max(0, service.valueDebit || 0);
+        totalNotaFiscalBase += legacyBase;
+        totalImpostoNF += legacyBase * 0.38;
+        const linkedPurchases = materialPurchases.filter(
+          (purchase) => purchase.serviceId === service.id && purchase.storeId === service.storeId
+        );
+        for (const purchase of linkedPurchases) {
+          const balance = calculateMaterialPurchaseBalance(purchase, settings, asOfDate, financialPayments);
+          totalNotaFiscalBase += balance.baseAmount;
+          totalImpostoNF += balance.appliedInterest + balance.projectedInterest;
+        }
+      }
+      totalNotaFiscal = totalNotaFiscalBase + totalImpostoNF;
+    }
 
     const totalGross = totalCharged + totalDebits;
     const paidPercentage = totalGross > 0 ? (totalPaid / totalGross) * 100 : 0;
-    // O valor de +38% soma apenas com dÃ©bito extra/custo (nÃ£o soma com valor cobrado, total recebido, a receber ou taxa de liquidaÃ§Ã£o)
-    const totalNotaFiscal = totalDebits * 1.38;
-    const totalImpostoNF = totalDebits * 0.38;
-
     return {
       totalCharged,
       totalPaid,
@@ -1371,11 +1450,11 @@ export default function App() {
       paidPercentage,
       totalServicesCount: filteredServices.length,
       totalNotaFiscal,
-      totalImpostoNF,
+      totalNotaFiscalBase: isClient ? 0 : totalNotaFiscalBase,
+      totalImpostoNF: isClient ? 0 : totalImpostoNF,
     };
-  }, [filteredServices]);
+  }, [filteredServices, isClient, materialPurchases, financialPayments, financeSettings]);
 
-  // Lembrete AutomÃ¡tico: ServiÃ§os com status 'pendente' hÃ¡ mais de 30 dias
   const overduePendingSummary = useMemo(() => {
     return getOverduePendingSummary(userServices, 30);
   }, [userServices]);
@@ -2617,6 +2696,7 @@ export default function App() {
             {/* Dashboard Financial Summary KPIs */}
             <DashboardKPIs
               summary={summary}
+              isClient={isClient}
               selectedStoreName={activeStore?.nomeFantasia}
               selectedMonthName={monthFilter !== 'todos' ? monthFilter : undefined}
               overduePendingCount={overduePendingSummary.count}
