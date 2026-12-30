@@ -130,6 +130,7 @@ import {
 import {
   allocateLaborPayment,
   allocateMaterialPayment,
+  allocateBatchPayment,
   calculateServiceFinancialBalance,
   calculateMaterialPurchaseBalance
 } from './utils/financeCalculations';
@@ -138,6 +139,7 @@ import {
 import { Navbar } from './components/Navbar';
 import { AppNavigation } from './components/AppNavigation';
 import { DashboardKPIs } from './components/DashboardKPIs';
+import { BatchPaymentsPanel } from './components/BatchPaymentsPanel';
 import { AnalyticsCharts } from './components/AnalyticsCharts';
 import { ServicesTable } from './components/ServicesTable';
 import { ServiceModal } from './components/ServiceModal';
@@ -1739,6 +1741,32 @@ export default function App() {
     };
   }, [filteredServices, isClient, notaFiscalComputation]);
 
+  const batchPaymentOptions = useMemo(() => {
+    const settings: FinanceSettings = financeSettings ?? {
+      enabled: false, ratePercent: 38, intervalDays: 30
+    };
+    return filteredServices
+      .filter(service => service.paymentStatus !== 'cancelado')
+      .flatMap(service => {
+        try {
+          const balance = calculateServiceFinancialBalance(
+            service, materialPurchases, financialPayments, settings
+          );
+          if (balance.laborBalance <= 0.009 && balance.materialBalance <= 0.009) return [];
+          return [{
+            service,
+            laborBalance: balance.laborBalance,
+            materialBalance: balance.materialBalance
+          }];
+        } catch (error) {
+          console.error('[Pagamentos] Serviço excluído da seleção por inconsistência financeira:', {
+            serviceId: service.id, error
+          });
+          return [];
+        }
+      });
+  }, [filteredServices, materialPurchases, financialPayments, financeSettings]);
+
   const overduePendingSummary = useMemo(() => {
     return getOverduePendingSummary(userServices, 30);
   }, [userServices]);
@@ -2135,6 +2163,232 @@ export default function App() {
       console.error('[Pagamento] Falha ao registrar pagamento financeiro:', error);
       // Evita induzir o usuário a repetir um recebimento que já foi persistido.
       return financialRecordPersisted;
+    }
+  };
+
+  const handleConfirmBatchPayment = async (
+    selectedServiceIds: string[],
+    laborAmount: number,
+    materialAmount: number,
+    method: PaymentMethod,
+    paymentDate: string
+  ): Promise<boolean> => {
+    if (
+      isClient ||
+      !user?.id ||
+      !auth.currentUser?.emailVerified ||
+      !Array.isArray(selectedServiceIds) ||
+      selectedServiceIds.length === 0
+    ) return false;
+
+    const now = new Date().toISOString();
+    const paymentId = `finpay_batch_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const selectedIdSet = new Set(selectedServiceIds);
+    const selectedServices = services.filter(service =>
+      selectedIdSet.has(service.id) && service.paymentStatus !== 'cancelado'
+    );
+    if (selectedServices.length === 0) return false;
+
+    const selectedStoreIds = [...new Set(selectedServices.map(service => service.storeId))];
+    const settings: FinanceSettings = financeSettings ?? {
+      enabled: false, ratePercent: 38, intervalDays: 30
+    };
+
+    try {
+      const allocations = allocateBatchPayment({
+        paymentId,
+        selectedStoreIds,
+        selectedServiceIds: selectedServices.map(service => service.id),
+        laborAmount,
+        materialAmount,
+        services: selectedServices,
+        purchases: materialPurchases,
+        payments: financialPayments,
+        settings,
+        asOfDate: now
+      });
+
+      const allocationsByStore = new Map<string, PaymentAllocationRecord[]>();
+      allocations.forEach(allocation => {
+        const list = allocationsByStore.get(allocation.storeId) || [];
+        list.push(allocation);
+        allocationsByStore.set(allocation.storeId, list);
+      });
+
+      const pendingRecords: FinancialPaymentRecord[] = [];
+      for (const [storeId, storeAllocations] of allocationsByStore.entries()) {
+        const storePaymentId = storeAllocations[0].paymentId;
+        pendingRecords.push({
+          id: storePaymentId,
+          storeId,
+          amount: Math.round(storeAllocations.reduce((sum, item) => sum + item.amount, 0) * 100) / 100,
+          method,
+          date: paymentDate,
+          recordedAt: now,
+          allocations: storeAllocations
+        });
+      }
+
+      // Registra primeiro os documentos financeiros privados. IDs determinísticos por loja
+      // mantêm cada rateio agrupado e impedem que as parcelas se misturem entre lojas.
+      const persistedRecords: FinancialPaymentRecord[] = [];
+      for (const record of pendingRecords) {
+        const saved = await saveCloudFinancialPayment(record);
+        if (!saved) break;
+        persistedRecords.push(record);
+      }
+
+      if (persistedRecords.length === 0) return false;
+
+      const persistedStoreIds = new Set(persistedRecords.map(record => record.storeId));
+      const persistedServiceIds = new Set(
+        persistedRecords.flatMap(record => record.allocations.map(allocation => allocation.serviceId))
+      );
+      const updatedPayments = [...financialPayments, ...persistedRecords];
+      setFinancialPayments(updatedPayments);
+
+      const updatedRecords: ServiceRecord[] = [];
+      for (const service of selectedServices) {
+        if (!persistedServiceIds.has(service.id)) continue;
+        const serviceAllocations = persistedRecords.flatMap(record =>
+          record.allocations.filter(allocation =>
+            allocation.serviceId === service.id && allocation.storeId === service.storeId
+          )
+        );
+        const received = Math.round(serviceAllocations.reduce((sum, item) => sum + item.amount, 0) * 100) / 100;
+        if (received <= 0) continue;
+
+        const updatedBalance = calculateServiceFinancialBalance(
+          service, materialPurchases, updatedPayments, settings, now
+        );
+        const isPaidInFull = updatedBalance.totalDue <= 0.009;
+        const priorHistory: PaymentInstallment[] = service.paymentHistory?.length
+          ? [...service.paymentHistory]
+          : (service.valuePaid || 0) > 0
+            ? [{
+                id: `pay_legacy_${service.id}`,
+                amount: service.valuePaid,
+                method: service.paymentMethod || 'Outro',
+                date: service.paidDate || service.date,
+                recordedAt: service.updatedAt || service.createdAt
+              }]
+            : [];
+        const servicePaymentId = `${paymentId}_${service.id}`;
+        const paymentHistory = [...priorHistory, {
+          id: servicePaymentId,
+          amount: received,
+          method,
+          date: paymentDate,
+          recordedAt: now
+        }];
+        const totalFinancialCharged = updatedBalance.laborTotal + updatedBalance.materialTotal;
+        const targetStore = stores.find(store => store.id === service.storeId);
+        const paymentReceipt: GeneratedReceipt = {
+          id: `receipt_payment_${servicePaymentId}`,
+          receiptNumber: generateReceiptNumber(),
+          serviceId: service.id,
+          serviceDescription: service.description,
+          storeId: service.storeId,
+          storeName: service.storeName,
+          storeCnpj: service.storeCnpj,
+          clientOwnerEmail: targetStore?.ownerEmail || targetStore?.email || '',
+          amountReceived: received,
+          totalServiceCharged: totalFinancialCharged,
+          totalServicePaidBefore: Math.max(0, totalFinancialCharged - updatedBalance.totalDue - received),
+          newRemainingBalance: updatedBalance.totalDue,
+          paymentMethod: method,
+          paymentDate,
+          notes: 'Recebimento distribuído em lote, com rateio separado por categoria.',
+          generatedAt: now,
+          generatedBy: user.email || 'Administrador',
+          paymentHistory
+        };
+        saveNewGeneratedReceipt(paymentReceipt);
+
+        let updatedService: ServiceRecord = {
+          ...service,
+          valuePaid: (service.valuePaid || 0) + received,
+          paymentStatus: isPaidInFull ? 'pago' : 'parcial',
+          paymentMethod: method,
+          paidDate: isPaidInFull ? paymentDate : service.paidDate,
+          paymentHistory,
+          receipts: [...(service.receipts || []), paymentReceipt],
+          updatedAt: now
+        };
+
+        if (isPaidInFull) {
+          const methods = [...new Set(paymentHistory.map(item => item.method))];
+          const consolidatedReceipt: GeneratedReceipt = {
+            id: `receipt_consolidated_${service.id}_${servicePaymentId}`,
+            receiptNumber: generateReceiptNumber(),
+            serviceId: service.id,
+            serviceDescription: service.description,
+            storeId: service.storeId,
+            storeName: service.storeName,
+            storeCnpj: service.storeCnpj,
+            clientOwnerEmail: targetStore?.ownerEmail || targetStore?.email || '',
+            amountReceived: totalFinancialCharged,
+            totalServiceCharged: totalFinancialCharged,
+            totalServicePaidBefore: 0,
+            newRemainingBalance: 0,
+            paymentMethod: methods.length === 1 ? methods[0] : 'Outro',
+            paymentDate,
+            notes: 'Comprovante consolidado após recebimento distribuído em lote.',
+            generatedAt: now,
+            generatedBy: user.email || 'Administrador',
+            paymentHistory,
+            isConsolidated: true
+          };
+          updatedService = { ...updatedService, consolidatedReceipt };
+          saveNewGeneratedReceipt(consolidatedReceipt);
+          const receiptNotification = createClientReceiptNotification({
+            receipt: consolidatedReceipt,
+            store: targetStore
+          });
+          saveCloudNotification({
+            ...receiptNotification,
+            storeId: service.storeId,
+            audience: 'client'
+          }).catch(error => {
+            console.warn('[Comprovantes] Falha ao enviar comprovante consolidado do rateio em lote:', error);
+          });
+        }
+
+        updatedRecords.push(updatedService);
+        addNotificationRecord({
+          title: 'Pagamento Recebido!',
+          body: `Recebido ${formatCurrency(received)} via ${method} para "${service.description}", distribuído por categoria.`,
+          type: 'pagamento',
+          serviceId: service.id,
+          storeId: service.storeId
+        });
+        logAdminActionSync(
+          'Pagamento em Lote Confirmado',
+          `Recebido ${formatCurrency(received)} com rateio cronológico por categoria no serviço "${service.description}".`,
+          service.storeCnpj,
+          service.storeName
+        );
+      }
+
+      if (updatedRecords.length > 0) {
+        const updatedById = new Map(updatedRecords.map(record => [record.id, record]));
+        const nextServices = services.map(service => updatedById.get(service.id) || service);
+        setServices(nextServices);
+        saveServices(nextServices);
+        const cloudResults = await Promise.all(
+          updatedRecords.map(record => saveCloudService(record))
+        );
+        if (cloudResults.some(saved => !saved)) {
+          console.warn('[Pagamento em lote] Um ou mais serviços não confirmaram a sincronização complementar; os pagamentos financeiros privados já foram gravados.');
+        }
+      }
+
+      playAppNotificationSound('payment');
+      try { confetti({ particleCount: 70, spread: 60, origin: { y: 0.7 } }); } catch { /* ignora falha visual */ }
+      return persistedRecords.length === pendingRecords.length;
+    } catch (error) {
+      console.error('[Pagamento em lote] Falha ao distribuir recebimento:', error);
+      throw error;
     }
   };
 
@@ -3162,6 +3416,11 @@ export default function App() {
                 setCurrentPage('servicos');
                 handleFilterOverduePending();
               }}
+            />
+
+            <BatchPaymentsPanel
+              services={batchPaymentOptions}
+              onConfirm={handleConfirmBatchPayment}
             />
           </div>
         )}
