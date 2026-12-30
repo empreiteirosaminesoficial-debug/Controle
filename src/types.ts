@@ -88,6 +88,8 @@ export interface ServiceRecord {
   valuePaid: number;    // Valor pago (R$)
   valueDebit: number;   // Débitos adicionais associados (R$)
   materialPurchaseIds?: string[];
+  /** Total final seguro da Nota Fiscal para exibição ao cliente, sem detalhamento interno. */
+  publicNotaFiscalTotal?: number;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   dueDate?: string;     // Data de vencimento
@@ -255,8 +257,9 @@ export interface FinancialSummary {
   netBalance: number;
   totalServicesCount: number;
   paidPercentage: number;
-  totalNotaFiscal: number; // Valor de Débito Extra/Custo com acréscimo de +38% da Nota Fiscal (não soma no valor cobrado)
-  totalImpostoNF: number;   // Parcela de 38% correspondente aos impostos de NF exclusivamente sobre débitos extras/custos
+  totalNotaFiscal: number; // Valor final da Nota Fiscal (base + acréscimos)
+  totalNotaFiscalBase: number; // Valor original/base, visível somente no ADM
+  totalImpostoNF: number; // Acréscimos da Nota Fiscal, visíveis somente no ADM
 }
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
