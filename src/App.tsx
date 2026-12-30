@@ -156,7 +156,6 @@ import { FirebaseBackupScheduleModal } from './components/FirebaseBackupSchedule
 import { DashboardBackupScheduleCard } from './components/DashboardBackupScheduleCard';
 import { ClientGoogleDriveBackupCard } from './components/ClientGoogleDriveBackupCard';
 import { InstallBanner } from './components/pwa/install-banner';
-import { OverduePendingReminder } from './components/OverduePendingReminder';
 import { GenerateReceiptModal } from './components/GenerateReceiptModal';
 import { AuthGate } from './components/AuthGate';
 import { getOverduePendingSummary, isServiceOverduePending } from './utils/pendingReminder';
@@ -2676,15 +2675,7 @@ export default function App() {
         {currentPage === 'dashboard' && (
           <div className="space-y-5 animate-in fade-in duration-200">
             {/* Lembrete AutomÃ¡tico no Dashboard: NotificaÃ§Ã£o Visual Sutil para ServiÃ§os Pendentes > 30 dias */}
-            <OverduePendingReminder
-              overdueSummary={overduePendingSummary}
-              onFilterPending={() => {
-                setCurrentPage('servicos');
-                handleFilterOverduePending();
-              }}
-              onOpenPaymentModal={isClient ? undefined : handleOpenPaymentModal}
-              onViewPhotos={handleViewPhotos}
-            />
+            
 
             {/* Dashboard Financial Summary KPIs */}
             <DashboardKPIs
@@ -3011,12 +3002,7 @@ export default function App() {
             </div>
 
             {/* Overdue Pending Reminder */}
-            <OverduePendingReminder
-              overdueSummary={overduePendingSummary}
-              onFilterPending={handleFilterOverduePending}
-              onOpenPaymentModal={isClient ? undefined : handleOpenPaymentModal}
-              onViewPhotos={handleViewPhotos}
-            />
+            
 
             {/* Main Services Table with Filters & Actions */}
             <div id="services-table-section">
