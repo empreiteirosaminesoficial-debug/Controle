@@ -16,6 +16,7 @@ import { formatCurrency } from '../utils/formatters';
 
 interface DashboardKPIsProps {
   summary: FinancialSummary;
+  isClient?: boolean;
   selectedStoreName?: string;
   selectedMonthName?: string;
   overduePendingCount?: number;
@@ -26,6 +27,7 @@ interface DashboardKPIsProps {
 
 export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
   summary,
+  isClient = false,
   selectedStoreName,
   selectedMonthName,
   overduePendingCount = 0,
@@ -172,6 +174,30 @@ export const DashboardKPIs: React.FC<DashboardKPIsProps> = ({
             <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shadow-2xs">
               <FileText className="w-4 h-4" />
             </div>
+          </div>
+          <div className="mt-2 space-y-1">
+            {isClient ? (
+              <h3 className="text-lg sm:text-xl font-extrabold text-purple-900 tracking-tight">
+                {formatCurrency(summary.totalNotaFiscal)}
+              </h3>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-600">
+                  <span>Valor original</span>
+                  <strong className="text-slate-800">{formatCurrency(summary.totalNotaFiscalBase)}</strong>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[10px] text-purple-700">
+                  <span>Acréscimo</span>
+                  <strong>+{formatCurrency(summary.totalImpostoNF)}</strong>
+                </div>
+                <div className="border-t border-purple-100 pt-1">
+                  <span className="block text-[10px] font-semibold text-purple-700">Total da Nota Fiscal</span>
+                  <h3 className="text-lg sm:text-xl font-extrabold text-purple-900 tracking-tight">
+                    {formatCurrency(summary.totalNotaFiscal)}
+                  </h3>
+                </div>
+              </>
+            )}
           </div>
           <div className="absolute bottom-0 left-0 right-0 h-1 bg-purple-600 opacity-90" />
         </div>
