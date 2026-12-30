@@ -2272,7 +2272,7 @@ export default function App() {
         if (received <= 0) continue;
 
         const updatedBalance = calculateServiceFinancialBalance(
-          service, materialPurchases, updatedPayments, settings, now
+          service, materialPurchases, updatedPayments, settings, paymentEventDate
         );
         const isPaidInFull = updatedBalance.totalDue <= 0.009;
         const priorHistory: PaymentInstallment[] = service.paymentHistory?.length
