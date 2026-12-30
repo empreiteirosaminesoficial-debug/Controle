@@ -151,7 +151,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
                   onClick={() => setIsFinanceiroMenuOpen((open) => !open)}
                   aria-expanded={isFinanceiroMenuOpen}
                   aria-haspopup="true"
-                  className={`relative flex items-center justify-center gap-0 sm:gap-2 px-2.5 sm:px-3.5 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
+                  className={`relative flex items-center ${isClient ? "gap-2 px-3.5" : "justify-center gap-0 px-2.5 sm:gap-2 sm:px-3.5"} py-2.5 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer select-none ${
                     isFinanceiroActive
                       ? 'bg-linear-to-r from-[#14532d] to-[#166534] text-white shadow-md shadow-emerald-900/25 ring-2 ring-emerald-600/40 border border-emerald-600/40'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/90 active:scale-95'
@@ -228,7 +228,7 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
               title={`${displayLabel} ${countToDisplay !== undefined ? `(${countToDisplay})` : ''}`}
             >
               <Icon className={`w-5 h-5 sm:w-4 sm:h-4 shrink-0 transition-transform ${isActive ? 'scale-110 text-amber-300' : 'text-slate-500'}`} />
-              <span className="hidden sm:inline tracking-tight whitespace-nowrap">{displayLabel}</span>
+              <span className={`${isClient ? "inline" : "hidden sm:inline"} tracking-tight whitespace-nowrap`}>{displayLabel}</span>
 
               {typeof countToDisplay === 'number' && countToDisplay > 0 && (
                 <span
