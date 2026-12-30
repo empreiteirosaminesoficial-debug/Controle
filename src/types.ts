@@ -72,6 +72,10 @@ export interface PaymentInstallment {
 }
 
 export interface ServiceRecord {
+  /** Etapa operacional do serviço, independente do status financeiro. */
+  executionStatus?: 'iniciado' | 'pendente' | 'finalizado';
+  /** Percentual de execução (0 a 100), usado quando o serviço está pendente. */
+  progressPercent?: number;
   id: string;
   storeId: string;
   storeName: string;

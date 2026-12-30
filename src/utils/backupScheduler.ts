@@ -15,7 +15,7 @@ const SETTINGS_COLLECTION = 'settings';
 
 export const DEFAULT_SCHEDULED_BACKUP_CONFIG: ScheduledBackupConfig = {
   enabled: true,
-  times: ['04:00', '08:00', '13:00', '19:00', '23:00'],
+  times: ['04:00', '10:00', '16:00', '22:00'],
   frequency: 'daily',
   customDays: [0, 1, 2, 3, 4, 5, 6], // Todos os dias da semana
   intervalHours: 6,
