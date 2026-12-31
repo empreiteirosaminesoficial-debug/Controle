@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { History, ReceiptText } from 'lucide-react';
 import type { FinancialPaymentRecord, PaymentInstallment, ServiceRecord } from '../types';
 import { formatCurrency } from '../utils/formatters';
@@ -29,6 +29,7 @@ const formatPaymentDate = (value: string): string => {
 };
 
 export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ services, payments = [] }) => {
+  const [activeList, setActiveList] = useState<'servicos' | 'notas'>('servicos');
   const entries = useMemo(() => {
     const serviceById = new Map<string, ServiceRecord>(services.map(service => [service.id, service] as const));
     const privateEntries: PaymentHistoryEntry[] = [];
@@ -142,8 +143,11 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
     });
   }, [services, payments]);
 
-  const totalReceived = entries.reduce((sum, entry) => sum + entry.amount, 0);
-  const legacyTotal = entries.filter(entry => entry.isLegacy).reduce((sum, entry) => sum + entry.amount, 0);
+  const serviceEntries = entries.filter(entry => entry.isLegacy || entry.category === 'Mão de obra' || entry.category === 'Não classificado');
+  const noteEntries = entries.filter(entry => !entry.isLegacy && entry.category !== 'Mão de obra' && entry.category !== 'Não classificado');
+  const visibleEntries = activeList === 'servicos' ? serviceEntries : noteEntries;
+  const totalReceived = visibleEntries.reduce((sum, entry) => sum + entry.amount, 0);
+  const legacyTotal = serviceEntries.filter(entry => entry.isLegacy).reduce((sum, entry) => sum + entry.amount, 0);
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 space-y-4">
@@ -153,8 +157,8 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
             <History className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-base font-extrabold text-slate-900">Histórico geral de recebimentos</h2>
-            <p className="text-xs text-slate-500">Todas as lojas, com os lançamentos privados como fonte principal e compatibilidade com o histórico antigo.</p>
+            <h2 className="text-base font-extrabold text-slate-900">Histórico de pagamentos</h2>
+            <p className="text-xs text-slate-500">Recebimentos separados entre serviços e notas fiscais, mantendo todas as lojas no histórico.</p>
           </div>
         </div>
         <div className="rounded-xl bg-emerald-50 px-3 py-2 text-right">
@@ -163,13 +167,22 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
         </div>
       </div>
 
-      {legacyTotal > 0 && (
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Categoria do histórico de pagamentos">
+        <button type="button" role="tab" aria-selected={activeList === 'servicos'} onClick={() => setActiveList('servicos')} className={`rounded-xl px-4 py-2 text-xs font-extrabold ${activeList === 'servicos' ? 'bg-emerald-800 text-white' : 'border border-slate-200 bg-white text-slate-600'}`}>
+          Serviços ({serviceEntries.length})
+        </button>
+        <button type="button" role="tab" aria-selected={activeList === 'notas'} onClick={() => setActiveList('notas')} className={`rounded-xl px-4 py-2 text-xs font-extrabold ${activeList === 'notas' ? 'bg-emerald-800 text-white' : 'border border-slate-200 bg-white text-slate-600'}`}>
+          Notas fiscais ({noteEntries.length})
+        </button>
+      </div>
+
+      {activeList === 'servicos' && legacyTotal > 0 && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
           {formatCurrency(legacyTotal)} em registros antigos não possui rateio financeiro explícito. Esses valores são identificados separadamente e não são usados como alocações novas.
         </p>
       )}
 
-      {entries.length === 0 ? (
+      {visibleEntries.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-7 text-center">
           <ReceiptText className="mx-auto mb-2 h-7 w-7 text-slate-400" />
           <p className="text-sm font-semibold text-slate-600">Nenhum recebimento encontrado.</p>
@@ -188,7 +201,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {entries.map(entry => (
+              {visibleEntries.map(entry => (
                 <tr key={entry.id} className="hover:bg-slate-50/80">
                   <td className="whitespace-nowrap px-3 py-3 font-semibold text-slate-700">{formatPaymentDate(entry.date)}</td>
                   <td className="px-3 py-3 font-semibold text-slate-700">{entry.storeName}</td>
@@ -201,7 +214,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
             </tbody>
             <tfoot className="bg-slate-50">
               <tr>
-                <td colSpan={5} className="px-3 py-3 text-right font-bold text-slate-700">Total listado ({entries.length} itens)</td>
+                <td colSpan={5} className="px-3 py-3 text-right font-bold text-slate-700">Total de {activeList === 'servicos' ? 'serviços' : 'notas fiscais'} ({visibleEntries.length} itens)</td>
                 <td className="whitespace-nowrap px-3 py-3 text-right font-black tabular-nums text-slate-900">{formatCurrency(totalReceived)}</td>
               </tr>
             </tfoot>
