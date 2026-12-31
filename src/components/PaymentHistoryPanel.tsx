@@ -34,6 +34,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
     const privateEntries: PaymentHistoryEntry[] = [];
     const privateServiceIds = new Set<string>();
     const privateSignatures = new Set<string>();
+    const privateAllocatedByService = new Map<string, number>();
 
     payments.forEach(payment => {
       const allocations = Array.isArray(payment.allocations) ? payment.allocations : [];
@@ -70,6 +71,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
 
       totalsByService.forEach((amount, serviceId) => {
         privateServiceIds.add(serviceId);
+        privateAllocatedByService.set(serviceId, (privateAllocatedByService.get(serviceId) || 0) + amount);
         privateSignatures.add(`${serviceId}|${(payment.date || '').slice(0, 10)}|${payment.method}|${amount.toFixed(2)}`);
       });
 
@@ -115,7 +117,8 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
         return;
       }
 
-      if (!privateServiceIds.has(service.id) && Number.isFinite(service.valuePaid) && service.valuePaid > 0) {
+      const legacyRemainder = Math.max(0, (service.valuePaid || 0) - (privateAllocatedByService.get(service.id) || 0));
+      if (Number.isFinite(legacyRemainder) && legacyRemainder > 0.009) {
         legacyEntries.push({
           id: `${service.id}-legacy-payment`,
           serviceId: service.id,
@@ -123,7 +126,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
           storeName: service.storeName || 'Loja não identificada',
           date: service.paidDate || service.date || '',
           recordedAt: service.updatedAt || service.createdAt || '',
-          amount: service.valuePaid,
+          amount: legacyRemainder,
           method: service.paymentMethod || 'Histórico anterior',
           category: 'Histórico anterior sem rateio',
           isLegacy: true,
