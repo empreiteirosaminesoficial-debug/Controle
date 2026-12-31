@@ -108,10 +108,16 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
   const filteredIndividualReceipts = individualReceipts.filter(matchesReceipt);
   const filteredConsolidatedReceipts = consolidatedReceipts.filter(matchesReceipt);
 
-  const photoReceiptsCount = allProofItems.filter((item) => item.isReceipt).length;
-  const receiptsCount = photoReceiptsCount + individualReceipts.length + consolidatedReceipts.length;
-  const totalAttachments = allProofItems.length + individualReceipts.length + consolidatedReceipts.length;
-  const photosCount = allProofItems.filter(i => !i.isReceipt).length;
+  // Os indicadores acompanham os mesmos filtros da lista (loja, busca e tipo).
+  // Assim, os números não continuam mostrando anexos de outras lojas ou itens ocultos.
+  const photoReceiptsCount = filterType === 'fotos'
+    ? 0
+    : filteredItems.filter((item) => item.isReceipt).length;
+  const receiptsCount = photoReceiptsCount +
+    (filterType === 'fotos' ? 0 : filteredIndividualReceipts.length + filteredConsolidatedReceipts.length);
+  const totalAttachments = filteredItems.length +
+    (filterType === 'fotos' ? 0 : filteredIndividualReceipts.length + filteredConsolidatedReceipts.length);
+  const photosCount = filteredItems.filter((item) => !item.isReceipt).length;
 
   return (
     <div className="space-y-6">
