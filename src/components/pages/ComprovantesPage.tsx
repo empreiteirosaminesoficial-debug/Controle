@@ -46,6 +46,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'todos' | 'comprovantes' | 'fotos'>('todos');
+  const [storeFilter, setStoreFilter] = useState('todas');
   const [selectedProof, setSelectedProof] = useState<ProofItem | null>(null);
 
   // Flatten all photos and receipts from all services
@@ -74,6 +75,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
   });
 
   const filteredItems = allProofItems.filter((item) => {
+    if (storeFilter !== 'todas' && services.find(service => service.id === item.serviceId)?.storeId !== storeFilter) return false;
     if (filterType === 'comprovantes' && !item.isReceipt) return false;
     if (filterType === 'fotos' && item.isReceipt) return false;
 
@@ -102,6 +104,16 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
       receipt.id !== service.consolidatedReceipt?.id && !(service.consolidatedReceipt && receipt.newRemainingBalance <= 0.01)
     )
   );
+  const matchesReceipt = (receipt: GeneratedReceipt) => {
+    if (storeFilter !== 'todas' && receipt.storeId !== storeFilter) return false;
+    const query = search.trim().toLocaleLowerCase('pt-BR');
+    if (!query) return true;
+    return [receipt.serviceDescription, receipt.storeName, receipt.receiptNumber, receipt.paymentMethod]
+      .some(value => String(value || '').toLocaleLowerCase('pt-BR').includes(query));
+  };
+  const filteredIndividualReceipts = individualReceipts.filter(matchesReceipt);
+  const filteredConsolidatedReceipts = consolidatedReceipts.filter(matchesReceipt);
+
   const photoReceiptsCount = allProofItems.filter((item) => item.isReceipt).length;
   const receiptsCount = photoReceiptsCount + individualReceipts.length + consolidatedReceipts.length;
   const totalAttachments = allProofItems.length + individualReceipts.length + consolidatedReceipts.length;
@@ -156,14 +168,14 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
         </div>
       </div>
 
-      {individualReceipts.length > 0 && (
+      {filteredIndividualReceipts.length > 0 && (
         <section className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-amber-100 text-amber-700"><Receipt className="w-4 h-4" /></div>
             <div><h3 className="text-sm font-extrabold text-slate-900">Comprovantes de pagamentos</h3><p className="text-[11px] text-slate-500">Comprovantes individuais sincronizados junto aos serviços do cliente</p></div>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {individualReceipts.map((receipt) => (
+            {filteredIndividualReceipts.map((receipt) => (
               <article key={receipt.id} className="rounded-xl border border-amber-100 bg-amber-50/40 p-3 sm:p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -188,14 +200,14 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
         </section>
       )}
 
-      {consolidatedReceipts.length > 0 && (
+      {filteredConsolidatedReceipts.length > 0 && (
         <section className="bg-white rounded-2xl border border-emerald-200 shadow-xs p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700"><FileCheck className="w-4 h-4" /></div>
             <div><h3 className="text-sm font-extrabold text-slate-900">Comprovantes consolidados de quitação</h3><p className="text-[11px] text-slate-500">Gerados automaticamente quando o serviço é totalmente quitado</p></div>
           </div>
           <div className="space-y-3">
-            {consolidatedReceipts.map((receipt) => (
+            {filteredConsolidatedReceipts.map((receipt) => (
               <article key={receipt.id} className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 sm:p-4">
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                   <div><p className="text-xs font-extrabold text-slate-900">{receipt.serviceDescription}</p><p className="text-[11px] text-slate-500 mt-1">{receipt.storeName} • {receipt.storeCnpj || 'Documento não informado'}</p><p className="text-[10px] text-emerald-800 font-bold mt-1">Comprovante #{receipt.receiptNumber} • Quitado em {receipt.paymentDate.split('-').reverse().join('/')}</p></div>
@@ -231,6 +243,14 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
           />
         </div>
 
+        <div className="w-full md:w-64">
+          <label className="mb-1 block text-[10px] font-bold uppercase tracking-wide text-slate-500">Filtrar por loja</label>
+          <select value={storeFilter} onChange={(event) => setStoreFilter(event.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700">
+            <option value="todas">Todas as lojas</option>
+            {stores.map(store => <option key={store.id} value={store.id}>{store.nomeFantasia}</option>)}
+          </select>
+        </div>
         <div className="flex items-center gap-1.5 w-full md:w-auto">
           <button
             type="button"
@@ -325,8 +345,8 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Valor:</span>
-                    <strong className="text-slate-800 font-extrabold">{formatCurrency(item.value)}</strong>
+                    <span className="text-[10px] text-slate-400 block">Data do serviço</span>
+                    <strong className="text-slate-800 font-semibold">{item.date ? item.date.split('-').reverse().join('/') : '—'}</strong>
                   </div>
 
                   <button
@@ -374,19 +394,23 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
               <div>
-                <span className="text-slate-500">Valor do serviço: <strong>{formatCurrency(selectedProof.value)}</strong></span>
-                <span className="mx-2 text-slate-300">•</span>
-                <span className="text-slate-500">Pagamento: <strong>{selectedProof.paymentMethod} ({selectedProof.paymentStatus})</strong></span>
+                <span className="text-slate-500">Data do serviço/anexo: <strong>{selectedProof.date ? selectedProof.date.split('-').reverse().join('/') : '—'}</strong></span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleDownloadImage(selectedProof.photo.dataUrl, selectedProof.photo.name)}
-                className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Baixar Imagem</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => { const service = services.find(item => item.id === selectedProof.serviceId); if (service) onOpenPhotoModal(service); setSelectedProof(null); }}
+                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100">
+                  Abrir galeria do serviço
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadImage(selectedProof.photo.dataUrl, selectedProof.photo.name)}
+                  className="px-3.5 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Baixar imagem</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
