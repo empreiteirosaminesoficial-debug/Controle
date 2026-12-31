@@ -162,7 +162,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
         </div>
       </div>
 
-      {filteredIndividualReceipts.length > 0 && (
+      {filterType !== 'fotos' && filteredIndividualReceipts.length > 0 && (
         <section className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-amber-100 text-amber-700"><Receipt className="w-4 h-4" /></div>
@@ -194,7 +194,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
         </section>
       )}
 
-      {filteredConsolidatedReceipts.length > 0 && (
+      {filterType !== 'fotos' && filteredConsolidatedReceipts.length > 0 && (
         <section className="bg-white rounded-2xl border border-emerald-200 shadow-xs p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-emerald-100 text-emerald-700"><FileCheck className="w-4 h-4" /></div>
@@ -232,7 +232,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por serviço, loja ou descrição do anexo..."
+            placeholder="Buscar por serviço, loja, número ou arquivo..."
             className="w-full pl-9 pr-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500 focus:bg-white transition"
           />
         </div>
