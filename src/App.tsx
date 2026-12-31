@@ -529,7 +529,7 @@ export default function App() {
         const contractQuery = user.role === 'admin'
           ? query(base)
           : (user.authorizedStoreIds?.length
-            ? query(base, where('storeId', 'in', user.authorizedStoreIds.slice(0, 30)), where('recipientEmail', '==', user.email))
+            ? query(base, where('storeId', 'in', user.authorizedStoreIds.slice(0, 30)))
             : null);
         if (!contractQuery) { if (active) setPendingContractsCount(0); return; }
         const snapshot = await getDocs(contractQuery);
