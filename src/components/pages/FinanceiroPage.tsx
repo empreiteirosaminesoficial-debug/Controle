@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowDownRight,
   ArrowUpRight,
@@ -40,22 +39,6 @@ interface ServiceBalanceRow {
   calculationError?: boolean;
 }
 
-const todayIso = () => {
-  // Usa o calendário local: toISOString() muda para UTC e pode avançar o dia
-  // no Brasil depois das 21h, classificando vencimentos incorretamente.
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const monthIso = (date: Date) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return year + '-' + month;
-};
-
 export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
   services,
   stores,
@@ -68,7 +51,7 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
   const [storeFilter, setStoreFilter] = useState('todas');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [activeSection, setActiveSection] = useState<'resumo' | 'receber' | 'materiais'>('resumo');
+  const [activeSection, setActiveSection] = useState<'receber' | 'materiais'>('receber');
 
   const effectiveSettings = useMemo<FinanceSettings>(() => settings ?? {
     enabled: false,
@@ -140,66 +123,6 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
     materialPending: 0,
     totalPending: 0,
   }), [balanceRows, purchases, payments, effectiveSettings]);
-
-  const filteredPayments = useMemo(() => payments.filter((payment) => {
-    if (storeFilter !== 'todas' && payment.storeId !== storeFilter) return false;
-    if (startDate && payment.date < startDate) return false;
-    if (endDate && payment.date > endDate) return false;
-    return true;
-  }), [payments, storeFilter, startDate, endDate]);
-
-  const receivedInPeriod = filteredPayments.reduce((sum, payment) => sum + payment.amount, 0);
-  const overdueRows = balanceRows.filter((row) =>
-    row.totalPending > 0.009 &&
-    Boolean(row.service.dueDate) &&
-    Boolean(row.service.dueDate && row.service.dueDate < todayIso())
-  );
-  const upcomingRows = balanceRows.filter((row) =>
-    row.totalPending > 0.009 &&
-    Boolean(row.service.dueDate) &&
-    Boolean(row.service.dueDate && row.service.dueDate >= todayIso())
-  );
-
-  const monthlyReceipts = useMemo(() => {
-    const months = Array.from({ length: 6 }, (_, index) => {
-      const date = new Date();
-      date.setDate(1);
-      date.setMonth(date.getMonth() - (5 - index));
-      return monthIso(date);
-    });
-    return months.map((month) => ({
-      month,
-      total: payments
-        .filter((payment) =>
-          payment.date.startsWith(month) &&
-          (storeFilter === 'todas' || payment.storeId === storeFilter) &&
-          (!startDate || payment.date >= startDate) &&
-          (!endDate || payment.date <= endDate)
-        )
-        .reduce((sum, payment) => sum + payment.amount, 0),
-    }));
-  }, [payments, storeFilter, startDate, endDate]);
-
-  const maxMonthlyReceipt = Math.max(1, ...monthlyReceipts.map((item) => item.total));
-
-  const storePending = useMemo(() => {
-    const totalsByStore = new Map<string, { name: string; total: number; count: number }>();
-    balanceRows.forEach((row) => {
-      const current = totalsByStore.get(row.service.storeId) ?? {
-        name: row.service.storeName || 'Cliente sem identificação',
-        total: 0,
-        count: 0,
-      };
-      current.total += row.totalPending;
-      if (row.totalPending > 0.009) current.count += 1;
-      totalsByStore.set(row.service.storeId, current);
-    });
-    return Array.from(totalsByStore.entries())
-      .map(([id, value]) => ({ id, ...value }))
-      .filter((item) => item.total > 0.009)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 6);
-  }, [balanceRows]);
 
   const currencyCard = (
     title: string,
@@ -303,7 +226,6 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
 
           <div className="flex flex-wrap gap-2">
             {([
-              ['resumo', 'Visão geral'],
               ['receber', 'Contas a receber'],
               ['materiais', 'Materiais e juros'],
             ] as const).map(([key, label]) => (
@@ -312,81 +234,6 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
               </button>
             ))}
           </div>
-
-          {activeSection === 'resumo' && (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-extrabold text-slate-900">Entradas por mês</h2>
-                    <p className="text-xs text-slate-500">Últimos seis meses, respeitando loja e período selecionados</p>
-                  </div>
-                  <Activity className="h-5 w-5 text-emerald-700"/>
-                </div>
-                <div className="mt-5 flex h-44 items-end gap-2">
-                  {monthlyReceipts.map((item) => (
-                    <div key={item.month} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
-                      <span className="max-w-full truncate text-[9px] font-bold text-slate-500">{item.total > 0 ? formatCurrency(item.total) : '—'}</span>
-                      <div className="flex h-28 w-full items-end overflow-hidden rounded-t-lg bg-slate-100">
-                        <div className="w-full rounded-t-lg bg-emerald-600 transition-all" style={{ height: Math.max(item.total > 0 ? 5 : 0, (item.total / maxMonthlyReceipt) * 100) + '%' }}/>
-                      </div>
-                      <span className="text-[10px] font-semibold text-slate-500">{item.month.slice(5)}</span>
-                    </div>
-                  ))}
-                </div>
-              </section>
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-extrabold text-slate-900">Saldo pendente por cliente</h2>
-                    <p className="text-xs text-slate-500">Maiores saldos em aberto</p>
-                  </div>
-                  <Wallet className="h-5 w-5 text-amber-600"/>
-                </div>
-                <div className="mt-4 space-y-3">
-                  {storePending.map((item) => (
-                    <button key={item.id} type="button"
-                      onClick={() => { setStoreFilter(item.id); setActiveSection('receber'); }}
-                      className="w-full rounded-lg p-2 text-left transition hover:bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400">
-                      <div className="mb-1 flex items-center justify-between gap-2 text-xs">
-                        <span className="min-w-0 truncate font-semibold text-slate-700">{item.name}</span>
-                        <span className="shrink-0 font-extrabold text-slate-900">{formatCurrency(item.total)}</span>
-                      </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full bg-amber-500" style={{ width: Math.max(2, (item.total / Math.max(1, storePending[0]?.total || 1)) * 100) + '%' }}/>
-                      </div>
-                      <p className="mt-1 text-[10px] text-slate-400">{item.count} serviço(s) com saldo • Clique para ver contas</p>
-                    </button>
-                  ))}
-                  {storePending.length === 0 && <p className="py-8 text-center text-xs text-slate-400">Nenhum saldo pendente no filtro.</p>}
-                </div>
-              </section>
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-                <h2 className="font-extrabold text-slate-900">Vencimentos</h2>
-                <p className="text-xs text-slate-500">Serviços com saldo e data de vencimento</p>
-                <div className="mt-4 grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-rose-50 p-3">
-                    <p className="text-xs font-bold text-rose-700">Em atraso</p>
-                    <p className="mt-1 text-2xl font-black text-rose-800">{overdueRows.length}</p>
-                  </div>
-                  <div className="rounded-xl bg-sky-50 p-3">
-                    <p className="text-xs font-bold text-sky-700">A vencer</p>
-                    <p className="mt-1 text-2xl font-black text-sky-800">{upcomingRows.length}</p>
-                  </div>
-                </div>
-                <p className="mt-3 text-[11px] text-slate-500">A classificação utiliza o vencimento cadastrado no serviço e o saldo financeiro calculado.</p>
-              </section>
-              <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5">
-                <div className="flex items-start gap-3">
-                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700"/>
-                  <div>
-                    <h2 className="font-extrabold text-amber-950">Conferência de histórico</h2>
-                    <p className="mt-1 text-xs leading-relaxed text-amber-900">Recebimentos antigos sem rateio explícito entre mão de obra e materiais não são redistribuídos automaticamente. Eles precisam ser conferidos antes de compor os indicadores de entradas por categoria.</p>
-                  </div>
-                </div>
-              </section>
-            </div>
-          )}
 
           {activeSection === 'receber' && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
