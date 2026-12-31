@@ -4,11 +4,21 @@ import ExcelJS from 'exceljs';
 import { ServiceRecord, StoreProfile, VisitaRecord } from '../types';
 import { formatCurrency, formatDate, getStatusDetails } from './formatters';
 
+export interface ExportServiceFinancialSnapshot {
+  laborTotal: number;
+  laborPaid: number;
+  materialTotal: number;
+  materialPaid: number;
+  totalDue: number;
+}
+
 export interface ExportFilterOptions {
   monthFilter?: string; // YYYY-MM
   storeFilter?: string;
   statusFilter?: string;
   storeName?: string;
+  isClient?: boolean;
+  financeByService?: Record<string, ExportServiceFinancialSnapshot>;
 }
 
 /**
@@ -50,10 +60,22 @@ export function exportServicesToPdf(
   doc.text(`EmissÃ£o: ${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}  â€¢  Filtros: ${filterDesc}`, 14, 21);
 
   // Summary Metrics Section
-  const totalCharged = services.reduce((acc, s) => acc + (s.valueCharged || 0), 0);
-  const totalPaid = services.reduce((acc, s) => acc + (s.valuePaid || 0), 0);
-  const totalDebits = services.reduce((acc, s) => acc + (s.valueDebit || 0), 0);
-  const balancePending = (totalCharged + totalDebits) - totalPaid;
+  const financeRows = services.map(service => options.financeByService?.[service.id]);
+  const hasFinanceSnapshot = Boolean(options.financeByService);
+  const totalCharged = hasFinanceSnapshot
+    ? financeRows.reduce((sum, row) => sum + (row?.laborTotal || 0), 0)
+    : services.reduce((sum, service) => sum + (options.isClient
+      ? (service.publicNotaFiscalTotal ?? service.valueCharged ?? 0)
+      : (service.valueCharged || 0)), 0);
+  const totalDebits = hasFinanceSnapshot
+    ? financeRows.reduce((sum, row) => sum + (row?.materialTotal || 0), 0)
+    : options.isClient ? 0 : services.reduce((sum, service) => sum + (service.valueDebit || 0), 0);
+  const totalPaid = hasFinanceSnapshot
+    ? financeRows.reduce((sum, row) => sum + (row?.laborPaid || 0) + (row?.materialPaid || 0), 0)
+    : services.reduce((sum, service) => sum + (service.valuePaid || 0), 0);
+  const balancePending = hasFinanceSnapshot
+    ? financeRows.reduce((sum, row) => sum + (row?.totalDue || 0), 0)
+    : Math.max(0, totalCharged + totalDebits - totalPaid);
 
   const boxY = 33;
   const boxWidth = (pageWidth - 28 - 9) / 4;
@@ -62,7 +84,7 @@ export function exportServicesToPdf(
   const metrics = [
     { label: 'TOTAL COBRADO', value: formatCurrency(totalCharged), color: [15, 23, 42] },
     { label: 'TOTAL PAGO', value: formatCurrency(totalPaid), color: [16, 185, 129] },
-    { label: 'NOTA FISCAL (+38%)', value: formatCurrency((totalCharged + totalDebits) * 1.38), color: [147, 51, 234] },
+    { label: options.isClient ? 'TOTAL FINAL' : 'MATERIAIS / NF', value: formatCurrency(options.isClient ? totalCharged : totalDebits), color: [147, 51, 234] },
     { label: 'SALDO A RECEBER', value: formatCurrency(balancePending > 0 ? balancePending : 0), color: [2, 132, 199] },
   ];
 
@@ -93,9 +115,11 @@ export function exportServicesToPdf(
       s.storeName,
       `${s.description}\nExecução: ${s.executionStatus === 'finalizado' ? 'Finalizado' : s.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, s.progressPercent || 0))}%)` : 'Iniciado'}`,
       s.category,
-      formatCurrency(s.valueCharged),
-      s.valueDebit > 0 ? formatCurrency(s.valueDebit) : '-',
-      formatCurrency(s.valuePaid),
+      formatCurrency(options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged)),
+      options.isClient ? '-' : formatCurrency(options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit),
+      formatCurrency(options.financeByService
+        ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
+        : (s.valuePaid || 0)),
       statusInfo.label,
       photosCount > 0 ? `${photosCount} foto(s)` : 'Sem foto',
     ];
@@ -272,10 +296,14 @@ export async function exportServicesToExcel(
       cnpj: s.storeCnpj,
       descricao: s.description,
       categoria: s.category,
-      cobrado: s.valueCharged,
-      debitos: s.valueDebit,
-      pago: s.valuePaid,
-      saldo: (s.valueCharged + s.valueDebit) - s.valuePaid,
+      cobrado: options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged),
+      debitos: options.isClient ? 0 : (options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit),
+      pago: options.financeByService
+        ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
+        : (s.valuePaid || 0),
+      saldo: options.financeByService
+        ? (options.financeByService[s.id]?.totalDue || 0)
+        : Math.max(0, (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged + (options.isClient ? 0 : s.valueDebit))) - (s.valuePaid || 0)),
       status: getStatusDetails(s.paymentStatus).label,
       statusExecucao: s.executionStatus === 'finalizado' ? 'Finalizado' : s.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, s.progressPercent || 0))}%)` : 'Iniciado',
       forma: s.paymentMethod,
@@ -307,9 +335,13 @@ export async function exportServicesToExcel(
       qtdServicos: 0,
     };
 
-    current.totalCobrado += s.valueCharged || 0;
-    current.totalDebitos += s.valueDebit || 0;
-    current.totalPago += s.valuePaid || 0;
+    current.totalCobrado += options.isClient
+      ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0)
+      : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged ?? 0);
+    current.totalDebitos += options.isClient ? 0 : (options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit ?? 0);
+    current.totalPago += options.financeByService
+      ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
+      : (s.valuePaid || 0);
     current.qtdServicos += 1;
 
     storeSummaryMap.set(key, current);
@@ -335,7 +367,7 @@ export async function exportServicesToExcel(
       cobrado: st.totalCobrado,
       debitos: st.totalDebitos,
       pago: st.totalPago,
-      saldo: (st.totalCobrado + st.totalDebitos) - st.totalPago,
+      saldo: Math.max(0, (st.totalCobrado + st.totalDebitos) - st.totalPago),
     }))
   );
 
