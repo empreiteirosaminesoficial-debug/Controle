@@ -100,7 +100,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
     if (isClient) {
       const totalCharged = filteredServices.reduce((sum, service) => sum + (service.publicNotaFiscalTotal ?? service.valueCharged ?? 0), 0);
       const totalPaid = filteredServices.reduce((sum, service) => sum + (service.valuePaid || 0), 0);
-      return { totalCharged, totalPaid, totalPending: Math.max(0, totalCharged - totalPaid), issues: 0 };
+      return { totalCharged, totalPaid, totalPending: Math.max(0, totalCharged - totalPaid), issues: 0, byService: {} as Record<string, { laborTotal: number; laborPaid: number; materialTotal: number; materialPaid: number; totalDue: number }> };
     }
     const settings: FinanceSettings = financeSettings ?? { enabled: false, ratePercent: 38, intervalDays: 30 };
     return filteredServices.reduce((totals, service) => {
@@ -109,12 +109,25 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
         totals.totalCharged += balance.laborTotal + balance.materialTotal;
         totals.totalPaid += balance.totalAllocated;
         totals.totalPending += balance.totalDue;
+        totals.byService[service.id] = {
+          laborTotal: balance.laborTotal,
+          laborPaid: balance.laborPaid,
+          materialTotal: balance.materialTotal,
+          materialPaid: balance.materialPaid,
+          totalDue: balance.totalDue,
+        };
       } catch (error) {
         totals.issues += 1;
         console.error('[Relatórios] Falha no cálculo financeiro do serviço ' + service.id, error);
       }
       return totals;
-    }, { totalCharged: 0, totalPaid: 0, totalPending: 0, issues: 0 });
+    }, {
+      totalCharged: 0,
+      totalPaid: 0,
+      totalPending: 0,
+      issues: 0,
+      byService: {} as Record<string, { laborTotal: number; laborPaid: number; materialTotal: number; materialPaid: number; totalDue: number }>,
+    });
   }, [filteredServices, isClient, purchases, payments, financeSettings]);
 
 
@@ -126,6 +139,8 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   const exportOptions = {
     storeName: selectedStoreObj?.nomeFantasia,
     statusFilter: selectedStatus,
+    isClient,
+    financeByService: isClient ? undefined : financialSummary.byService,
   };
 
   const handleExportPdf = () => {
