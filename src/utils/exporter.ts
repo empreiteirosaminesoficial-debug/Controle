@@ -315,7 +315,7 @@ export async function exportServicesToExcel(
         : (s.valuePaid || 0),
       saldo: options.financeByService
         ? (options.financeByService[s.id]?.totalDue ?? null)
-        : Math.max(0, (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged + s.valueDebit)) - (s.valuePaid || 0)),
+        : Math.max(0, (options.isClient ? ((s.valueCharged || 0) + (s.publicNotaFiscalTotal ?? ((s.valueDebit || 0) * 1.38))) : (s.valueCharged + s.valueDebit)) - (s.valuePaid || 0)),
       status: getStatusDetails(s.paymentStatus).label,
       statusExecucao: s.executionStatus === 'finalizado' ? 'Finalizado' : s.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, s.progressPercent || 0))}%)` : 'Iniciado',
       forma: s.paymentMethod,
@@ -350,7 +350,7 @@ export async function exportServicesToExcel(
     current.totalCobrado += options.financeByService
       ? (options.financeByService[s.id]?.laborTotal || 0)
       : options.isClient
-        ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0)
+        ? ((s.valueCharged || 0) + (s.publicNotaFiscalTotal ?? ((s.valueDebit || 0) * 1.38)))
         : (s.valueCharged || 0);
     current.totalDebitos += options.isClient ? 0 : options.financeByService
       ? (options.financeByService[s.id]?.materialTotal || 0)
