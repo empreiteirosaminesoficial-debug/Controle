@@ -53,6 +53,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
       }
 
       const grouped = new Map<string, { serviceId: string; amount: number; category: string }>();
+      const totalsByService = new Map<string, number>();
       allocations.forEach(allocation => {
         if (!Number.isFinite(allocation.amount) || allocation.amount <= 0) return;
         const category = allocation.sourceType === 'labor'
@@ -64,12 +65,16 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
         const current = grouped.get(key) || { serviceId: allocation.serviceId, amount: 0, category };
         current.amount += allocation.amount;
         grouped.set(key, current);
+        totalsByService.set(allocation.serviceId, (totalsByService.get(allocation.serviceId) || 0) + allocation.amount);
+      });
+
+      totalsByService.forEach((amount, serviceId) => {
+        privateServiceIds.add(serviceId);
+        privateSignatures.add(`${serviceId}|${payment.date}|${payment.method}|${amount.toFixed(2)}`);
       });
 
       grouped.forEach((item, key) => {
         const service = serviceById.get(item.serviceId);
-        privateServiceIds.add(item.serviceId);
-        privateSignatures.add(`${item.serviceId}|${payment.date}|${payment.method}|${item.category}|${item.amount.toFixed(2)}`);
         privateEntries.push({
           id: `${payment.id}-${key}`,
           serviceId: item.serviceId,
@@ -93,7 +98,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
           const matchingPrivateEntry = privateSignatures.has(
             `${service.id}|${payment.date}|${payment.method}|${payment.amount.toFixed(2)}`
           );
-          if (matchingPrivateEntry || privateServiceIds.has(service.id)) return;
+          if (matchingPrivateEntry) return;
           legacyEntries.push({
             id: `${service.id}-${payment.id}`,
             serviceId: service.id,
