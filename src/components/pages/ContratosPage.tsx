@@ -44,7 +44,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       const q = isAdmin
         ? query(base, orderBy('createdAt', 'desc'))
         : user.authorizedStoreIds?.length
-          ? query(base, where('storeId', 'in', user.authorizedStoreIds.slice(0, 30)), where('recipientEmail', '==', user.email))
+          ? query(base, where('storeId', 'in', user.authorizedStoreIds.slice(0, 30)))
           : null;
       if (!q) { setContracts([]); return; }
       const snap = await getDocs(q);
