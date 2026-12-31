@@ -363,7 +363,7 @@ export type AppPage =
   | 'comprovantes'
   | 'empresa'
   | 'contratos'
-  | 'relatorios
+  | 'relatorios'
   | 'gerador-pdf'
   | 'configuracao';
 
