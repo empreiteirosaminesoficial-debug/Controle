@@ -3446,7 +3446,7 @@ export default function App() {
                 onConfirm={handleConfirmBatchPayment}
               />
             )}
-            <PaymentHistoryPanel services={services} />
+            <PaymentHistoryPanel services={services} payments={financialPayments} />
           </div>
         )}
 
