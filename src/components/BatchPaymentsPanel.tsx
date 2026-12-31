@@ -63,6 +63,13 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
     setSelectionMode(mode);
     if (mode === 'unitaria') {
       setSelectedIds(current => current.length > 1 ? [current[current.length - 1]] : current);
+    } else {
+      // Ao entrar em Várias, marca todos os serviços atualmente exibidos,
+      // preservando também seleções que estejam ocultas pelo filtro de busca.
+      setSelectedIds(current => Array.from(new Set([
+        ...current,
+        ...visibleServices.map(item => item.service.id),
+      ])));
     }
     setMessage('');
   };
@@ -153,18 +160,7 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
                 placeholder="Buscar cliente, serviço ou data..."
                 className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm" />
             </label>
-            {selectionMode === 'multipla' && (
-              <button type="button"
-                onClick={() => {
-                  const visibleIds = visibleServices.map(item => item.service.id);
-                  setSelectedIds(current => Array.from(new Set([...current, ...visibleIds])));
-                  setMessage('');
-                }}
-                disabled={visibleServices.length === 0 || visibleServices.every(item => selectedIds.includes(item.service.id))}
-                className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50">
-                Marcar todos exibidos
-              </button>
-            )}
+
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {visibleServices.map(({ service, laborBalance, materialBalance }) => {
