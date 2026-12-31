@@ -289,11 +289,11 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
           <p className="text-2xl font-extrabold text-slate-900">{filteredVisits.length}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <p className="text-xs text-slate-500">Total calculado</p>
+          <p className="text-xs text-slate-500">{isClient ? 'Total final' : 'Total calculado'}</p>
           <p className="text-lg font-extrabold text-slate-900">{formatCurrency(totalGross)}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <p className="text-xs text-slate-500">Recebido / alocado</p>
+          <p className="text-xs text-slate-500">{isClient ? 'Total recebido' : 'Recebido / alocado'}</p>
           <p className="text-lg font-extrabold text-emerald-700">{formatCurrency(totalPaid)}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
