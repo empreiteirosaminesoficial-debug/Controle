@@ -40,7 +40,15 @@ interface ServiceBalanceRow {
   calculationError?: boolean;
 }
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => {
+  // Usa o calendário local: toISOString() muda para UTC e pode avançar o dia
+  // no Brasil depois das 21h, classificando vencimentos incorretamente.
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
 
 const monthIso = (date: Date) => {
   const year = date.getFullYear();
