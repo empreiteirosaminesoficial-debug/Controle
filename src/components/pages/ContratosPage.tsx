@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { addDoc, collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch, where } from 'firebase/firestore';
+import { addDoc, collection, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, writeBatch, where } from 'firebase/firestore';
 import { CheckCircle2, Copy, FileSignature, FileText, Link2, Loader2, Plus, ShieldCheck, XCircle } from 'lucide-react';
 import { auth, db } from '../../lib/firebase';
 import type { StoreProfile, UserProfile } from '../../types';
@@ -24,6 +24,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [storeId, setStoreId] = useState(stores[0]?.id || '');
+  const [recipientEmail, setRecipientEmail] = useState(stores[0]?.ownerEmail || stores[0]?.email || '');
   const [dueAt, setDueAt] = useState('');
   const [requiredLevel, setRequiredLevel] = useState<1 | 3>(3);
   const [saving, setSaving] = useState(false);
@@ -33,6 +34,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
   const drawingRef = useRef(false);
 
   const selectedStore = stores.find(s => s.id === storeId);
+  useEffect(() => { setRecipientEmail(selectedStore?.ownerEmail || selectedStore?.email || ''); }, [selectedStore?.id]);
   const canSign = !isAdmin && selected?.status === 'pending' && selected.recipientEmail.toLowerCase() === user.email.toLowerCase();
 
   const load = async () => {
@@ -62,9 +64,14 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       }
       const next: Record<string, SignatureRecord> = {};
       await Promise.all(rows.map(async row => {
-        const sigSnap = await getDocs(collection(db, 'contracts', row.id, 'signatures'));
-        const sig = sigSnap.docs[0];
-        if (sig) next[row.id] = sig.data() as SignatureRecord;
+        if (isAdmin) {
+          const sigSnap = await getDocs(collection(db, 'contracts', row.id, 'signatures'));
+          const sig = sigSnap.docs[0];
+          if (sig) next[row.id] = sig.data() as SignatureRecord;
+        } else {
+          const sig = await getDoc(doc(db, 'contracts', row.id, 'signatures', user.id));
+          if (sig.exists()) next[row.id] = sig.data() as SignatureRecord;
+        }
       }));
       setSignatures(next);
     } catch (e: any) {
@@ -79,14 +86,14 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
   const createContract = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAdmin || !auth.currentUser || !selectedStore || !title.trim() || !content.trim()) return;
-    const recipientEmail = (selectedStore.ownerEmail || selectedStore.email || '').trim().toLowerCase();
-    if (!recipientEmail) { setError('O cadastro da empresa precisa ter o e-mail do cliente para receber o contrato.'); return; }
+    const targetEmail = recipientEmail.trim().toLowerCase();
+    if (!targetEmail) { setError('O cadastro da empresa precisa ter o e-mail do cliente para receber o contrato.'); return; }
     setSaving(true); setError(''); setMessage('');
     try {
       await addDoc(collection(db, 'contracts'), {
         title: title.trim().slice(0, 160), content: content.trim().slice(0, 60000),
         storeId: selectedStore.id, storeName: selectedStore.nomeFantasia,
-        recipientEmail, recipientName: selectedStore.razaoSocial || selectedStore.nomeFantasia,
+        recipientEmail: targetEmail, recipientName: selectedStore.razaoSocial || selectedStore.nomeFantasia,
         createdByUid: auth.currentUser.uid, createdByEmail: user.email,
         createdAt: serverTimestamp(), dueAt: dueAt || '', status: 'pending',
         requiredLevel, signatureLevelLabel: requiredLevel === 3 ? 'Conta Google + rubrica desenhada' : 'Conta Google',
@@ -186,6 +193,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       <h2 className="flex items-center gap-2 font-extrabold text-slate-900"><Plus className="h-5 w-5 text-emerald-700"/> Novo contrato</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-bold text-slate-600">Empresa / Cliente<select value={storeId} onChange={e=>setStoreId(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm">{stores.map(s=><option key={s.id} value={s.id}>{s.nomeFantasia}</option>)}</select></label>
+        <label className="text-xs font-bold text-slate-600">E-mail Google do cliente<input type="email" value={recipientEmail} onChange={e=>setRecipientEmail(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm" placeholder="cliente@gmail.com"/></label>
         <label className="text-xs font-bold text-slate-600">Título<input value={title} onChange={e=>setTitle(e.target.value)} required maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm" placeholder="Ex.: Contrato de prestação de serviços"/></label>
         <label className="text-xs font-bold text-slate-600">Prazo para assinatura<input type="date" value={dueAt} onChange={e=>setDueAt(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"/></label>
         <label className="text-xs font-bold text-slate-600">Nível de assinatura<select value={requiredLevel} onChange={e=>setRequiredLevel(Number(e.target.value) as 1|3)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"><option value={1}>Nível 1 — Google autenticado</option><option value={3}>Nível 3 — Google + rubrica desenhada</option></select></label>
