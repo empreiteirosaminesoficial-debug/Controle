@@ -340,7 +340,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                   <div>
                     <span className="text-[10px] text-slate-400 block">Data do anexo</span>
-                    <strong className="text-slate-800 font-semibold">{item.date ? item.date.split('-').reverse().join('/') : '—'}</strong>
+                    <strong className="text-slate-800 font-semibold">{item.date ? item.date.slice(0, 10).split('-').reverse().join('/') : '—'}</strong>
                   </div>
 
                   <button
@@ -388,7 +388,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
               <div>
-                <span className="text-slate-500">Data do anexo: <strong>{selectedProof.date ? selectedProof.date.split('-').reverse().join('/') : '—'}</strong></span>
+                <span className="text-slate-500">Data do anexo: <strong>{selectedProof.date ? selectedProof.date.slice(0, 10).split('-').reverse().join('/') : '—'}</strong></span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
