@@ -70,7 +70,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
 
       totalsByService.forEach((amount, serviceId) => {
         privateServiceIds.add(serviceId);
-        privateSignatures.add(`${serviceId}|${payment.date}|${payment.method}|${amount.toFixed(2)}`);
+        privateSignatures.add(`${serviceId}|${(payment.date || '').slice(0, 10)}|${payment.method}|${amount.toFixed(2)}`);
       });
 
       grouped.forEach((item, key) => {
@@ -96,7 +96,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
         history.forEach(payment => {
           if (!payment || !Number.isFinite(payment.amount) || payment.amount <= 0) return;
           const matchingPrivateEntry = privateSignatures.has(
-            `${service.id}|${payment.date}|${payment.method}|${payment.amount.toFixed(2)}`
+            `${service.id}|${(payment.date || '').slice(0, 10)}|${payment.method}|${payment.amount.toFixed(2)}`
           );
           if (matchingPrivateEntry) return;
           legacyEntries.push({
