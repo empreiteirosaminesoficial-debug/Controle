@@ -164,11 +164,13 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
       total: payments
         .filter((payment) =>
           payment.date.startsWith(month) &&
-          (storeFilter === 'todas' || payment.storeId === storeFilter)
+          (storeFilter === 'todas' || payment.storeId === storeFilter) &&
+          (!startDate || payment.date >= startDate) &&
+          (!endDate || payment.date <= endDate)
         )
         .reduce((sum, payment) => sum + payment.amount, 0),
     }));
-  }, [payments, storeFilter]);
+  }, [payments, storeFilter, startDate, endDate]);
 
   const maxMonthlyReceipt = Math.max(1, ...monthlyReceipts.map((item) => item.total));
 
@@ -309,7 +311,7 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="font-extrabold text-slate-900">Entradas por mês</h2>
-                    <p className="text-xs text-slate-500">Pagamentos privados registrados nos últimos seis meses</p>
+                    <p className="text-xs text-slate-500">Últimos seis meses, respeitando loja e período selecionados</p>
                   </div>
                   <Activity className="h-5 w-5 text-emerald-700"/>
                 </div>
@@ -335,7 +337,9 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
                 </div>
                 <div className="mt-4 space-y-3">
                   {storePending.map((item) => (
-                    <div key={item.id}>
+                    <button key={item.id} type="button"
+                      onClick={() => { setStoreFilter(item.id); setActiveSection('receber'); }}
+                      className="w-full rounded-lg p-2 text-left transition hover:bg-amber-50 focus:outline-none focus:ring-2 focus:ring-amber-400">
                       <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                         <span className="min-w-0 truncate font-semibold text-slate-700">{item.name}</span>
                         <span className="shrink-0 font-extrabold text-slate-900">{formatCurrency(item.total)}</span>
@@ -343,8 +347,8 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
                       <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                         <div className="h-full rounded-full bg-amber-500" style={{ width: Math.max(2, (item.total / Math.max(1, storePending[0]?.total || 1)) * 100) + '%' }}/>
                       </div>
-                      <p className="mt-1 text-[10px] text-slate-400">{item.count} serviço(s) com saldo</p>
-                    </div>
+                      <p className="mt-1 text-[10px] text-slate-400">{item.count} serviço(s) com saldo • Clique para ver contas</p>
+                    </button>
                   ))}
                   {storePending.length === 0 && <p className="py-8 text-center text-xs text-slate-400">Nenhum saldo pendente no filtro.</p>}
                 </div>
