@@ -11,6 +11,7 @@ import {
   Building2,
   FileSpreadsheet,
   FilePlus2,
+  FileSignature,
   ChevronDown,
 } from 'lucide-react';
 import { AppPage } from '../types';
@@ -98,6 +99,12 @@ export const NAV_ITEMS: NavItemConfig[] = [
     label: 'Gerador PDF',
     icon: FilePlus2,
     description: 'Criação de orçamentos, relatórios técnicos, recibos e documentos em PDF',
+  },
+  {
+    id: 'contratos',
+    label: 'Contratos',
+    icon: FileSignature,
+    description: 'Contratos liberados para clientes, assinatura eletrônica e links de compartilhamento',
   },
   {
     id: 'empresa',
