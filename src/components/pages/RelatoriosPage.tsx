@@ -163,22 +163,6 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
     }
   };
 
-  const handleExportConsolidated = () => {
-    if (consolidatedServices.length === 0 || isGeneratingConsolidated) return;
-    setIsGeneratingConsolidated(true);
-    try {
-      exportMonthlyBalanceConsolidatedPdf(consolidatedServices, stores, {
-        storeFilter: selectedStoreFilter === 'multiplas' ? 'todas' : selectedStoreFilter,
-        storeName: selectedStoreObj?.nomeFantasia,
-        monthFilter: consolidatedMonth,
-        clientDocument: selectedStoreObj?.cnpj,
-      });
-      setFeedback('Balanço mensal consolidado gerado com sucesso.');
-    } finally {
-      setIsGeneratingConsolidated(false);
-    }
-  };
-
   const dateDescription = startDate || endDate
     ? `${startDate || 'Início livre'} até ${endDate || 'data atual'}`
     : 'Todo o período';
@@ -294,7 +278,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
         </div>
       </section>
 
-      <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+      <section className="grid grid-cols-2 xl:grid-cols-5 gap-3">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <p className="text-xs text-slate-500">Serviços encontrados</p>
           <p className="text-2xl font-extrabold text-slate-900">{filteredServices.length}</p>
@@ -362,7 +346,9 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
                           Execução: {service.executionStatus === 'finalizado' ? 'Finalizado' : service.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, service.progressPercent || 0))}%)` : 'Iniciado'}
                         </div>
                       </td>
-                      <td className="p-2 text-right whitespace-nowrap">{formatCurrency(service.valueCharged)}</td>
+                      <td className="p-2 text-right whitespace-nowrap">{formatCurrency(isClient
+                        ? (service.publicNotaFiscalTotal ?? service.valueCharged)
+                        : (financialSummary.byService[service.id]?.laborTotal || 0) + (financialSummary.byService[service.id]?.materialTotal || 0))}</td>
                     </tr>
                   ))}
                   {filteredServices.length === 0 && (
