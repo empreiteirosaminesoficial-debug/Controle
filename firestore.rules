@@ -134,9 +134,7 @@ service cloud.firestore {
         && validStoreReference(request.resource.data.storeId)
         && request.resource.data.recipientEmail is string;
       allow get, list: if isAdmin()
-        || (signedIn()
-          && resource.data.recipientEmail == request.auth.token.email
-          && isStoreMember(resource.data.storeId));
+        || (signedIn() && isStoreMember(resource.data.storeId));
       allow update: if isAdmin()
         || (signedIn()
           && resource.data.status == 'pending'
