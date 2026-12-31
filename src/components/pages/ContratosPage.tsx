@@ -48,6 +48,18 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       const snap = await getDocs(q);
       const rows = snap.docs.map(d => ({ ...d.data(), id: d.id } as ContractRecord));
       setContracts(rows.sort((a,b) => String(b.createdAt?.toDate?.() || '').localeCompare(String(a.createdAt?.toDate?.() || ''))));
+      if (isAdmin) {
+        const shareSnap = await getDocs(collection(db, 'contractShares'));
+        const activeLinks: Record<string, string> = {};
+        shareSnap.docs.forEach(item => {
+          const share = item.data();
+          if (share.active === true && share.expiresAt?.toDate?.() > new Date() && typeof share.contractId === 'string') {
+            const url = new URL(window.location.href); url.search = ''; url.hash = ''; url.searchParams.set('contrato', item.id);
+            activeLinks[share.contractId] = url.toString();
+          }
+        });
+        setShareLinks(activeLinks);
+      }
       const next: Record<string, SignatureRecord> = {};
       await Promise.all(rows.map(async row => {
         const sigSnap = await getDocs(collection(db, 'contracts', row.id, 'signatures'));
