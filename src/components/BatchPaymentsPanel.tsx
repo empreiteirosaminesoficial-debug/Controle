@@ -26,7 +26,7 @@ const today = () => {
 };
 
 export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services, onConfirm }) => {
-  const [selectionMode, setSelectionMode] = useState<'unitaria' | 'multipla'>('multipla');
+  const [selectionMode, setSelectionMode] = useState<'unitaria' | 'multipla'>('unitaria');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [laborAmount, setLaborAmount] = useState('');
@@ -59,9 +59,21 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
     setSelectedIds(current => current.filter(id => services.some(item => item.service.id === id)));
   }, [services]);
 
+  const changeSelectionMode = (mode: 'unitaria' | 'multipla') => {
+    setSelectionMode(mode);
+    if (mode === 'unitaria') {
+      setSelectedIds(current => current.length > 1 ? [current[current.length - 1]] : current);
+    }
+    setMessage('');
+  };
+
   const toggleService = (id: string) => {
     setSelectedIds(current => {
-      if (selectionMode === 'unitaria') return current.includes(id) ? [] : [id];
+      if (selectionMode === 'unitaria') {
+        // Unitária: selecionar outro serviço substitui automaticamente o anterior.
+        return current.length === 1 && current[0] === id ? [] : [id];
+      }
+      // Várias: cada serviço pode ser marcado ou desmarcado independentemente.
       return current.includes(id) ? current.filter(item => item !== id) : [...current, id];
     });
     setMessage('');
@@ -112,11 +124,11 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
           <p className="text-xs text-slate-500 mt-1">Registre serviço e materiais juntos ou separadamente. O rateio respeita os débitos mais antigos.</p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-          <button type="button" onClick={() => { setSelectionMode('unitaria'); setSelectedIds(ids => ids.slice(0, 1)); }}
+          <button type="button" aria-pressed={selectionMode === 'unitaria'} onClick={() => changeSelectionMode('unitaria')}
             className={`px-3 py-2 rounded-lg text-xs font-bold ${selectionMode === 'unitaria' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-white'}`}>
             <UserRound className="w-3.5 h-3.5 inline mr-1" /> Unitária
           </button>
-          <button type="button" onClick={() => setSelectionMode('multipla')}
+          <button type="button" aria-pressed={selectionMode === 'multipla'} onClick={() => changeSelectionMode('multipla')}
             className={`px-3 py-2 rounded-lg text-xs font-bold ${selectionMode === 'multipla' ? 'bg-sky-600 text-white' : 'text-slate-600 hover:bg-white'}`}>
             <ListChecks className="w-3.5 h-3.5 inline mr-1" /> Várias
           </button>
@@ -129,6 +141,11 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
         </div>
       ) : (
         <>
+          <p className="text-[11px] text-slate-500">
+            {selectionMode === 'unitaria'
+              ? 'Modo Unitária: ao selecionar outro serviço, o anterior será desmarcado automaticamente.'
+              : 'Modo Várias: você pode selecionar ou desmarcar vários serviços.'}
+          </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <label className="relative flex-1">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
