@@ -127,6 +127,60 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
           && request.resource.data.read is bool);
     }
+    // Contratos: leitura restrita ao ADM e ao cliente autenticado vinculado à empresa.
+    match /contracts/{contractId} {
+      allow create: if isAdmin()
+        && request.resource.data.createdByUid == request.auth.uid
+        && validStoreReference(request.resource.data.storeId)
+        && request.resource.data.recipientEmail is string;
+      allow get, list: if isAdmin()
+        || (signedIn()
+          && resource.data.recipientEmail == request.auth.token.email
+          && isStoreMember(resource.data.storeId));
+      allow update: if isAdmin()
+        || (signedIn()
+          && resource.data.status == 'pending'
+          && resource.data.recipientEmail == request.auth.token.email
+          && isStoreMember(resource.data.storeId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'signedAt', 'signedByUid'])
+          && request.resource.data.status == 'signed'
+          && request.resource.data.signedByUid == request.auth.uid
+          && request.resource.data.signedAt == request.time);
+      allow delete: if isAdmin();
+
+      match /signatures/{uid} {
+        allow read: if isAdmin()
+          || (signedIn() && request.auth.uid == uid
+            && get(/databases/$(database)/documents/contracts/$(contractId)).data.recipientEmail == request.auth.token.email
+            && isStoreMember(get(/databases/$(database)/documents/contracts/$(contractId)).data.storeId));
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && get(/databases/$(database)/documents/contracts/$(contractId)).data.status == 'pending'
+          && get(/databases/$(database)/documents/contracts/$(contractId)).data.recipientEmail == request.auth.token.email
+          && isStoreMember(get(/databases/$(database)/documents/contracts/$(contractId)).data.storeId)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.email == request.auth.token.email
+          && request.resource.data.consentText is string
+          && request.resource.data.signatureDataUrl is string;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // Compartilhamento por link: token aleatório, leitura pontual sem listagem,
+    // somente enquanto ativo e dentro da validade; apenas o ADM cria/revoga.
+    match /contractShares/{shareToken} {
+      allow get: if isAdmin()
+        || (resource.data.active == true
+          && resource.data.expiresAt is timestamp
+          && resource.data.expiresAt > request.time);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.active == true
+        && request.resource.data.expiresAt is timestamp;
+      allow update, delete: if isAdmin();
+    }
+
     // Histórico de documentos gerados: leitura e gestão exclusivas do ADM verificado.
     match /adminDocuments/{documentId} {
       allow create: if isAdmin() && request.resource.data.createdByUid == request.auth.uid;
