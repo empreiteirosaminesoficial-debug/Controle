@@ -9,11 +9,7 @@ import {
 } from 'lucide-react';
 import { FinanceSettings, FinancialPaymentRecord, MaterialPurchaseRecord, ServiceRecord, StoreProfile, VisitaRecord } from '../../types';
 import { calculateServiceFinancialBalance } from '../../utils/financeCalculations';
-import {
-  exportMonthlyBalanceConsolidatedPdf,
-  exportServicesToExcel,
-  exportServicesToPdf,
-} from '../../utils/exporter';
+import { exportServicesToExcel, exportServicesToPdf } from '../../utils/exporter';
 import { formatCurrency } from '../../utils/formatters';
 
 interface RelatoriosPageProps {
@@ -74,12 +70,6 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   const storeIsSelected = (storeId: string) =>
     allStoresSelected || selectedStoreIds.includes(storeId);
 
-  const selectedStoreFilter = allStoresSelected
-    ? 'todas'
-    : selectedStoreIds.length === 1
-      ? selectedStoreIds[0]
-      : 'multiplas';
-
   const selectedStoreObj =
     selectedStoreIds.length === 1 && !allStoresSelected
       ? stores.find((store) => store.id === selectedStoreIds[0])
@@ -133,17 +123,6 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   const totalGross = totalCharged;
   const pendingBalance = financialSummary.totalPending;
 
-  const availableMonths = Array.from(
-    new Set(services.map((service) => service.date.slice(0, 7)).filter(Boolean))
-  ).sort().reverse();
-
-  const consolidatedServices = services.filter((service) => {
-    if (!allStoresSelected && !selectedStoreIds.includes(service.storeId)) return false;
-    if (consolidatedMonth !== 'todos' && !service.date.startsWith(consolidatedMonth)) return false;
-    if (selectedStatus !== 'todos' && service.paymentStatus !== selectedStatus) return false;
-    return true;
-  });
-
   const exportOptions = {
     storeName: selectedStoreObj?.nomeFantasia,
     statusFilter: selectedStatus,
@@ -151,7 +130,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
 
   const handleExportPdf = () => {
     if (filteredServices.length === 0 && filteredVisits.length === 0) return;
-    exportServicesToPdf(filteredServices, stores, exportOptions, filteredVisits);
+    exportServicesToPdf(filteredServices, stores, { ...exportOptions, isClient }, filteredVisits);
     setFeedback('Relatório PDF gerado com sucesso.');
   };
 
@@ -159,7 +138,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
     if (isGeneratingExcel || (filteredServices.length === 0 && filteredVisits.length === 0)) return;
     setIsGeneratingExcel(true);
     try {
-      await exportServicesToExcel(filteredServices, stores, exportOptions, filteredVisits);
+      await exportServicesToExcel(filteredServices, stores, { ...exportOptions, isClient }, filteredVisits);
       setFeedback('Planilha Excel gerada com sucesso.');
     } catch (error) {
       console.error('Erro ao exportar relatório:', error);
