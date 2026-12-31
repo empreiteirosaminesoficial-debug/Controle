@@ -32,7 +32,6 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
   const entries = useMemo(() => {
     const serviceById = new Map(services.map(service => [service.id, service]));
     const privateEntries: PaymentHistoryEntry[] = [];
-    const privateServiceIds = new Set<string>();
     const privateSignatures = new Set<string>();
     const privateAllocatedByService = new Map<string, number>();
 
@@ -70,7 +69,6 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
       });
 
       totalsByService.forEach((amount, serviceId) => {
-        privateServiceIds.add(serviceId);
         privateAllocatedByService.set(serviceId, (privateAllocatedByService.get(serviceId) || 0) + amount);
         privateSignatures.add(`${serviceId}|${(payment.date || '').slice(0, 10)}|${payment.method}|${amount.toFixed(2)}`);
       });
