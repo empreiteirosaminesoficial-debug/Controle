@@ -108,6 +108,11 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
     if (!isAdmin || !auth.currentUser) return;
     setMessage(''); setError('');
     try {
+      const previousLink = shareLinks[contract.id];
+      if (previousLink) {
+        const previousToken = new URL(previousLink).searchParams.get('contrato');
+        if (previousToken) await updateDoc(doc(db, 'contractShares', previousToken), { active: false, revokedAt: serverTimestamp() });
+      }
       const token = Array.from(crypto.getRandomValues(new Uint8Array(32))).map(v => v.toString(16).padStart(2,'0')).join('');
       const expiresAt = Timestamp.fromDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
       await setDoc(doc(db, 'contractShares', token), {
