@@ -30,7 +30,7 @@ const formatPaymentDate = (value: string): string => {
 
 export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ services, payments = [] }) => {
   const entries = useMemo(() => {
-    const serviceById = new Map(services.map(service => [service.id, service]));
+    const serviceById = new Map<string, ServiceRecord>(services.map(service => [service.id, service] as const));
     const privateEntries: PaymentHistoryEntry[] = [];
     const privateSignatures = new Set<string>();
     const privateAllocatedByService = new Map<string, number>();
@@ -38,6 +38,7 @@ export const PaymentHistoryPanel: React.FC<PaymentHistoryPanelProps> = ({ servic
     payments.forEach(payment => {
       const allocations = Array.isArray(payment.allocations) ? payment.allocations : [];
       if (allocations.length === 0) {
+        if (!Number.isFinite(payment.amount) || payment.amount <= 0) return;
         privateEntries.push({
           id: payment.id,
           serviceId: '',
