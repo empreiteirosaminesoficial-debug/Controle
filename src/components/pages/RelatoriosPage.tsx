@@ -99,7 +99,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
 
   const financialSummary = useMemo(() => {
     if (isClient) {
-      const totalCharged = filteredServices.reduce((sum, service) => sum + (service.publicNotaFiscalTotal ?? service.valueCharged ?? 0), 0);
+      const totalCharged = filteredServices.reduce((sum, service) => sum + (service.valueCharged || 0) + (service.publicNotaFiscalTotal ?? ((service.valueDebit || 0) * 1.38)), 0);
       const totalPaid = filteredServices.reduce((sum, service) => sum + (service.valuePaid || 0), 0);
       return { totalCharged, totalPaid, totalPending: Math.max(0, totalCharged - totalPaid), issues: 0, byService: {} as Record<string, { laborTotal: number; laborPaid: number; materialTotal: number; materialPaid: number; totalDue: number }> };
     }
@@ -348,7 +348,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
                         </div>
                       </td>
                       <td className="p-2 text-right whitespace-nowrap">{formatCurrency(isClient
-                        ? (service.publicNotaFiscalTotal ?? service.valueCharged)
+                        ? ((service.valueCharged || 0) + (service.publicNotaFiscalTotal ?? ((service.valueDebit || 0) * 1.38)))
                         : (financialSummary.byService[service.id]?.laborTotal || 0) + (financialSummary.byService[service.id]?.materialTotal || 0))}</td>
                     </tr>
                   ))}
