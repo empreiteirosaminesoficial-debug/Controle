@@ -3708,6 +3708,9 @@ export default function App() {
                 services={userServices}
                 visits={userVisitas}
                 stores={visibleStores}
+                purchases={!isClient ? materialPurchases : []}
+                payments={!isClient ? financialPayments : []}
+                financeSettings={!isClient ? financeSettings : null}
                 initialStoreFilter={selectedStoreId}
                 isClient={isClient}
               />
