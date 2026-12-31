@@ -31,9 +31,6 @@ interface ProofItem {
   serviceName: string;
   storeName: string;
   date: string;
-  value: number;
-  paymentMethod: string;
-  paymentStatus: string;
   photo: ServicePhoto;
   isReceipt: boolean;
 }
@@ -63,10 +60,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
           serviceId: s.id,
           serviceName: s.description,
           storeName: s.storeName,
-          date: s.paidDate || s.date,
-          value: s.valuePaid > 0 ? s.valuePaid : s.valueCharged,
-          paymentMethod: s.paymentMethod,
-          paymentStatus: s.paymentStatus,
+          date: p.uploadedAt || s.date,
           photo: p,
           isReceipt: isReceipt || false,
         });
@@ -268,7 +262,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
               filterType === 'comprovantes' ? 'bg-amber-600 text-white shadow-2xs' : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
             }`}
           >
-            Comprovantes anexados ({photoReceiptsCount})
+            Comprovantes em imagens ({photoReceiptsCount})
           </button>
           <button
             type="button"
@@ -345,7 +339,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Data do serviço</span>
+                    <span className="text-[10px] text-slate-400 block">Data do anexo</span>
                     <strong className="text-slate-800 font-semibold">{item.date ? item.date.split('-').reverse().join('/') : '—'}</strong>
                   </div>
 
@@ -394,7 +388,7 @@ export const ComprovantesPage: React.FC<ComprovantesPageProps> = ({
 
             <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
               <div>
-                <span className="text-slate-500">Data do serviço/anexo: <strong>{selectedProof.date ? selectedProof.date.split('-').reverse().join('/') : '—'}</strong></span>
+                <span className="text-slate-500">Data do anexo: <strong>{selectedProof.date ? selectedProof.date.split('-').reverse().join('/') : '—'}</strong></span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
