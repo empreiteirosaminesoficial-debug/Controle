@@ -84,6 +84,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   const filteredServices = useMemo(() => services.filter((service) => {
     if (!allStoresSelected && !selectedStoreIds.includes(service.storeId)) return false;
     if (!isInsideDateRange(service.date)) return false;
+    if (selectedStatus === 'todos' && service.paymentStatus === 'cancelado') return false;
     if (selectedStatus !== 'todos' && service.paymentStatus !== selectedStatus) return false;
     return true;
   }), [services, allStoresSelected, selectedStoreIds, startDate, endDate, selectedStatus]);
@@ -145,7 +146,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
 
   const handleExportPdf = () => {
     if (filteredServices.length === 0 && filteredVisits.length === 0) return;
-    exportServicesToPdf(filteredServices, stores, { ...exportOptions, isClient }, filteredVisits);
+    exportServicesToPdf(filteredServices, stores, exportOptions, filteredVisits);
     setFeedback('Relatório PDF gerado com sucesso.');
   };
 
@@ -153,7 +154,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
     if (isGeneratingExcel || (filteredServices.length === 0 && filteredVisits.length === 0)) return;
     setIsGeneratingExcel(true);
     try {
-      await exportServicesToExcel(filteredServices, stores, { ...exportOptions, isClient }, filteredVisits);
+      await exportServicesToExcel(filteredServices, stores, exportOptions, filteredVisits);
       setFeedback('Planilha Excel gerada com sucesso.');
     } catch (error) {
       console.error('Erro ao exportar relatório:', error);
@@ -164,7 +165,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   };
 
   const dateDescription = startDate || endDate
-    ? `${startDate || 'Início livre'} até ${endDate || 'data atual'}`
+    ? `${startDate || 'Início livre'} até ${endDate || 'sem limite final'}`
     : 'Todo o período';
 
   return (
