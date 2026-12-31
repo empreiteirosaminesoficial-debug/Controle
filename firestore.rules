@@ -145,7 +145,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'signedAt', 'signedByUid'])
           && request.resource.data.status == 'signed'
           && request.resource.data.signedByUid == request.auth.uid
-          && request.resource.data.signedAt == request.time);
+          && request.resource.data.signedAt == request.time
+          && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/$(request.auth.uid)));
       allow delete: if isAdmin();
 
       match /signatures/{uid} {
@@ -158,10 +159,12 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/contracts/$(contractId)).data.status == 'pending'
           && get(/databases/$(database)/documents/contracts/$(contractId)).data.recipientEmail == request.auth.token.email
           && isStoreMember(get(/databases/$(database)/documents/contracts/$(contractId)).data.storeId)
+          && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'signatureDataUrl', 'consentText', 'signedAt', 'authentication'])
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.email == request.auth.token.email
           && request.resource.data.consentText is string
-          && request.resource.data.signatureDataUrl is string;
+          && request.resource.data.signatureDataUrl is string
+          && request.resource.data.signedAt == request.time;
         allow update, delete: if isAdmin();
       }
     }
