@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Circle, ListChecks, UserRound, Wallet } from 'lucide-react';
+import { CheckCircle2, Circle, ListChecks, Search, UserRound, Wallet } from 'lucide-react';
 import type { PaymentMethod, ServiceRecord } from '../types';
 import { formatCurrency } from '../utils/formatters';
 
@@ -28,12 +28,22 @@ const today = () => {
 export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services, onConfirm }) => {
   const [selectionMode, setSelectionMode] = useState<'unitaria' | 'multipla'>('multipla');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [search, setSearch] = useState('');
   const [laborAmount, setLaborAmount] = useState('');
   const [materialAmount, setMaterialAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('PIX');
   const [paymentDate, setPaymentDate] = useState(today());
-  const [saving, setSaving] = useState<'labor' | 'material' | null>(null);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+
+  const visibleServices = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('pt-BR');
+    if (!query) return services;
+    return services.filter(({ service }) =>
+      [service.storeName, service.description, service.serviceTitle || '', service.date]
+        .some(value => value.toLocaleLowerCase('pt-BR').includes(query))
+    );
+  }, [services, search]);
 
   const selectedServices = useMemo(
     () => services.filter(item => selectedIds.includes(item.service.id)),
@@ -41,6 +51,9 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
   );
   const selectedLaborBalance = selectedServices.reduce((sum, item) => sum + item.laborBalance, 0);
   const selectedMaterialBalance = selectedServices.reduce((sum, item) => sum + item.materialBalance, 0);
+  const parsedLaborAmount = Number(laborAmount.replace(',', '.')) || 0;
+  const parsedMaterialAmount = Number(materialAmount.replace(',', '.')) || 0;
+  const totalPayment = parsedLaborAmount + parsedMaterialAmount;
 
   useEffect(() => {
     setSelectedIds(current => current.filter(id => services.some(item => item.service.id === id)));
@@ -54,51 +67,64 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
     setMessage('');
   };
 
-  const confirm = async (category: 'labor' | 'material') => {
-    const amount = Number((category === 'labor' ? laborAmount : materialAmount).replace(',', '.'));
+  const toggleVisibleServices = () => {
+    const visibleIds = visibleServices.map(item => item.service.id);
+    const allVisibleSelected = visibleIds.length > 0 && visibleIds.every(id => selectedIds.includes(id));
+    setSelectedIds(current => {
+      if (selectionMode === 'unitaria') return allVisibleSelected ? [] : visibleIds.slice(0, 1);
+      return allVisibleSelected
+        ? current.filter(id => !visibleIds.includes(id))
+        : Array.from(new Set([...current, ...visibleIds]));
+    });
+    setMessage('');
+  };
+
+  const confirm = async () => {
     if (!selectedIds.length) {
       setMessage('Selecione um ou mais serviços antes de confirmar.');
       return;
     }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setMessage('Informe um valor maior que zero.');
+    if (!Number.isFinite(parsedLaborAmount) || !Number.isFinite(parsedMaterialAmount) ||
+      parsedLaborAmount < 0 || parsedMaterialAmount < 0 || totalPayment <= 0) {
+      setMessage('Informe um valor maior que zero em pelo menos uma categoria.');
       return;
     }
-    const available = category === 'labor' ? selectedLaborBalance : selectedMaterialBalance;
-    if (amount > available + 0.009) {
-      setMessage(`O valor informado ultrapassa o saldo selecionado de ${formatCurrency(available)}.`);
+    if (parsedLaborAmount > selectedLaborBalance + 0.009) {
+      setMessage(`O valor de mão de obra ultrapassa o saldo selecionado de ${formatCurrency(selectedLaborBalance)}.`);
       return;
     }
-    setSaving(category);
+    if (parsedMaterialAmount > selectedMaterialBalance + 0.009) {
+      setMessage(`O valor de materiais ultrapassa o saldo selecionado de ${formatCurrency(selectedMaterialBalance)}.`);
+      return;
+    }
+    setSaving(true);
     setMessage('');
     try {
-      const success = await onConfirm(
-        selectedIds,
-        category === 'labor' ? amount : 0,
-        category === 'material' ? amount : 0,
-        method,
-        paymentDate
-      );
+      const success = await onConfirm(selectedIds, parsedLaborAmount, parsedMaterialAmount, method, paymentDate);
       if (success) {
-        if (category === 'labor') setLaborAmount('');
-        else setMaterialAmount('');
-        setMessage('Pagamento registrado e distribuído entre os serviços selecionados.');
+        setLaborAmount('');
+        setMaterialAmount('');
+        setSelectedIds([]);
+        setMessage('Recebimento registrado em um único lançamento, com valores separados por categoria.');
       } else {
         setMessage('Não foi possível confirmar todos os registros. Confira os dados e a conexão antes de tentar novamente.');
       }
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Falha ao registrar o pagamento.');
+      setMessage(error instanceof Error ? error.message : 'Falha ao registrar o recebimento.');
     } finally {
-      setSaving(null);
+      setSaving(false);
     }
   };
+
+  const allVisibleSelected = visibleServices.length > 0 &&
+    visibleServices.every(item => selectedIds.includes(item.service.id));
 
   return (
     <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-slate-900">Registrar recebimentos</h2>
-          <p className="text-xs text-slate-500 mt-1">Escolha um serviço ou vários. O rateio começa pelos débitos mais antigos.</p>
+          <h2 className="text-base font-extrabold text-slate-900">Registrar recebimento</h2>
+          <p className="text-xs text-slate-500 mt-1">Registre serviço e materiais juntos ou separadamente. O rateio respeita os débitos mais antigos.</p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
           <button type="button" onClick={() => { setSelectionMode('unitaria'); setSelectedIds(ids => ids.slice(0, 1)); }}
@@ -117,35 +143,50 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
           Não há serviços com saldo em aberto nos filtros atuais.
         </div>
       ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {services.map(({ service, laborBalance, materialBalance }) => {
-          const selected = selectedIds.includes(service.id);
-          return (
-            <button key={service.id} type="button" onClick={() => toggleService(service.id)}
-              className={`text-left rounded-xl border p-3 transition ${selected ? 'border-sky-400 bg-sky-50' : 'border-slate-200 hover:border-slate-300 bg-white'}`}>
-              <div className="flex items-start gap-2">
-                {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" /> : <Circle className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />}
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-sm text-slate-900 truncate">{service.description}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">{service.storeName} • {service.date}</div>
-                  <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
-                    <span className="text-emerald-700">Serviço: <strong>{formatCurrency(laborBalance)}</strong></span>
-                    <span className="text-purple-700">Nota/material: <strong>{formatCurrency(materialBalance)}</strong></span>
-                  </div>
-                </div>
-              </div>
+        <>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <label className="relative flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input value={search} onChange={event => setSearch(event.target.value)}
+                placeholder="Buscar cliente, serviço ou data..."
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm" />
+            </label>
+            <button type="button" onClick={toggleVisibleServices}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+              {allVisibleSelected ? 'Desmarcar exibidos' : 'Selecionar exibidos'}
             </button>
-          );
-        })}
-      </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {visibleServices.map(({ service, laborBalance, materialBalance }) => {
+              const selected = selectedIds.includes(service.id);
+              return (
+                <button key={service.id} type="button" onClick={() => toggleService(service.id)}
+                  className={`text-left rounded-xl border p-3 transition ${selected ? 'border-sky-400 bg-sky-50' : 'border-slate-200 hover:border-slate-300 bg-white'}`}>
+                  <div className="flex items-start gap-2">
+                    {selected ? <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" /> : <Circle className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm text-slate-900 truncate">{service.serviceTitle || service.description}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">{service.storeName} • {service.date}</div>
+                      <div className="grid grid-cols-2 gap-2 mt-2 text-[11px]">
+                        <span className="text-emerald-700">Serviço: <strong>{formatCurrency(laborBalance)}</strong></span>
+                        <span className="text-purple-700">Nota/material: <strong>{formatCurrency(materialBalance)}</strong></span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+            {visibleServices.length === 0 && <p className="col-span-full py-6 text-center text-sm text-slate-500">Nenhum serviço corresponde à busca.</p>}
+          </div>
+        </>
       )}
 
-      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-3">
         <div className="flex flex-wrap justify-between gap-2 text-xs">
           <span className="font-bold text-slate-700">{selectedServices.length} serviço(s) selecionado(s)</span>
           <span className="text-slate-600">Disponível: Serviço {formatCurrency(selectedLaborBalance)} • NF/material {formatCurrency(selectedMaterialBalance)}</span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="text-xs font-semibold text-slate-700">Forma de pagamento
             <select value={method} onChange={event => setMethod(event.target.value as PaymentMethod)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
               {(['PIX', 'Boleto', 'Cartão', 'Transferência', 'Dinheiro', 'Outro'] as PaymentMethod[]).map(item => <option key={item} value={item}>{item}</option>)}
@@ -155,30 +196,22 @@ export const BatchPaymentsPanel: React.FC<BatchPaymentsPanelProps> = ({ services
             <input type="date" value={paymentDate} max={today()} onChange={event => setPaymentDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
           </label>
         </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-800"><Wallet className="w-4 h-4" /> Receber serviço / mão de obra</div>
-          <label className="block text-xs font-semibold text-slate-700">Valor recebido (R$)
-            <input type="number" min="0.01" step="0.01" value={laborAmount} onChange={event => setLaborAmount(event.target.value)} placeholder="0,00" className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2.5 text-base font-bold" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="block text-xs font-semibold text-slate-700">Recebido de mão de obra (R$)
+            <input type="number" min="0" step="0.01" value={laborAmount} onChange={event => setLaborAmount(event.target.value)} placeholder="0,00" className="mt-1 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2.5 text-base font-bold" />
+            <span className="mt-1 block text-[11px] font-normal text-emerald-800">Saldo selecionado: {formatCurrency(selectedLaborBalance)}</span>
           </label>
-          <div className="text-[11px] text-emerald-800">Saldo selecionado: {formatCurrency(selectedLaborBalance)}</div>
-          <button type="button" disabled={saving !== null || !selectedIds.length} onClick={() => void confirm('labor')}
-            className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm py-2.5">
-            {saving === 'labor' ? 'Confirmando...' : 'Confirmar recebimento do serviço'}
-          </button>
+          <label className="block text-xs font-semibold text-slate-700">Recebido de Nota Fiscal / materiais (R$)
+            <input type="number" min="0" step="0.01" value={materialAmount} onChange={event => setMaterialAmount(event.target.value)} placeholder="0,00" className="mt-1 w-full rounded-lg border border-purple-300 bg-white px-3 py-2.5 text-base font-bold" />
+            <span className="mt-1 block text-[11px] font-normal text-purple-800">Saldo selecionado: {formatCurrency(selectedMaterialBalance)}</span>
+          </label>
         </div>
-
-        <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-purple-800"><Wallet className="w-4 h-4" /> Receber Nota Fiscal / material</div>
-          <label className="block text-xs font-semibold text-slate-700">Valor recebido (R$)
-            <input type="number" min="0.01" step="0.01" value={materialAmount} onChange={event => setMaterialAmount(event.target.value)} placeholder="0,00" className="mt-1 w-full rounded-lg border border-purple-300 bg-white px-3 py-2.5 text-base font-bold" />
-          </label>
-          <div className="text-[11px] text-purple-800">Saldo selecionado: {formatCurrency(selectedMaterialBalance)}</div>
-          <button type="button" disabled={saving !== null || !selectedIds.length} onClick={() => void confirm('material')}
-            className="w-full rounded-lg bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white font-bold text-sm py-2.5">
-            {saving === 'material' ? 'Confirmando...' : 'Confirmar recebimento da NF'}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+          <span className="text-sm font-extrabold text-slate-900">Total recebido: {formatCurrency(totalPayment)}</span>
+          <button type="button" disabled={saving || !selectedIds.length || totalPayment <= 0}
+            onClick={() => void confirm()}
+            className="rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
+            {saving ? 'Registrando...' : 'Registrar recebimento'}
           </button>
         </div>
       </div>
