@@ -65,7 +65,7 @@ export function exportServicesToPdf(
   const totalCharged = hasFinanceSnapshot
     ? financeRows.reduce((sum, row) => sum + (row?.laborTotal || 0), 0)
     : services.reduce((sum, service) => sum + (options.isClient
-      ? (service.publicNotaFiscalTotal ?? service.valueCharged ?? 0)
+      ? ((service.valueCharged || 0) + (service.publicNotaFiscalTotal ?? ((service.valueDebit || 0) * 1.38)))
       : (service.valueCharged || 0)), 0);
   const totalDebits = hasFinanceSnapshot
     ? financeRows.reduce((sum, row) => sum + (row?.materialTotal || 0), 0)
@@ -117,7 +117,7 @@ export function exportServicesToPdf(
       s.category,
       options.financeByService
         ? (options.financeByService[s.id] ? formatCurrency(options.financeByService[s.id].laborTotal) : 'N/D')
-        : formatCurrency(options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged || 0)),
+        : formatCurrency(options.isClient ? ((s.valueCharged || 0) + (s.publicNotaFiscalTotal ?? ((s.valueDebit || 0) * 1.38))) : (s.valueCharged || 0)),
       options.isClient ? '-' : options.financeByService
         ? (options.financeByService[s.id] ? formatCurrency(options.financeByService[s.id].materialTotal) : 'N/D')
         : formatCurrency(s.valueDebit || 0),
@@ -304,7 +304,7 @@ export async function exportServicesToExcel(
       categoria: s.category,
       cobrado: options.financeByService
         ? (options.financeByService[s.id]?.laborTotal ?? null)
-        : (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : s.valueCharged),
+        : (options.isClient ? ((s.valueCharged || 0) + (s.publicNotaFiscalTotal ?? ((s.valueDebit || 0) * 1.38))) : s.valueCharged),
       debitos: options.isClient ? null : options.financeByService
         ? (options.financeByService[s.id]?.materialTotal ?? null)
         : s.valueDebit,
