@@ -22,6 +22,7 @@ export interface AppNavigationCounts {
   visitas?: number;
   stores?: number;
   comprovantes?: number;
+  contracts?: number;
 }
 
 interface AppNavigationProps {
@@ -216,7 +217,8 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
             item.id === 'obras' ? counts?.obras :
             item.id === 'visitas' ? counts?.visitas :
             item.id === 'clientes' ? counts?.stores :
-            item.id === 'comprovantes' ? counts?.comprovantes : undefined;
+            item.id === 'comprovantes' ? counts?.comprovantes :
+            item.id === 'contratos' ? counts?.contracts : undefined;
 
           const countToDisplay = badgeCount;
 
