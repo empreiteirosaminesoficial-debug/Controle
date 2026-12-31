@@ -1,15 +1,14 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Archive,
   Building2,
   CalendarRange,
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   FileText,
   Filter,
 } from 'lucide-react';
-import { ServiceRecord, StoreProfile, VisitaRecord } from '../../types';
+import { FinanceSettings, FinancialPaymentRecord, MaterialPurchaseRecord, ServiceRecord, StoreProfile, VisitaRecord } from '../../types';
+import { calculateServiceFinancialBalance } from '../../utils/financeCalculations';
 import {
   exportMonthlyBalanceConsolidatedPdf,
   exportServicesToExcel,
@@ -21,6 +20,9 @@ interface RelatoriosPageProps {
   services: ServiceRecord[];
   visits: VisitaRecord[];
   stores: StoreProfile[];
+  purchases?: MaterialPurchaseRecord[];
+  payments?: FinancialPaymentRecord[];
+  financeSettings?: FinanceSettings | null;
   initialStoreFilter?: string;
   isClient?: boolean;
 }
@@ -29,6 +31,9 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   services,
   visits,
   stores,
+  purchases = [],
+  payments = [],
+  financeSettings = null,
   initialStoreFilter = 'todas',
   isClient = false,
 }) => {
@@ -36,9 +41,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('todos');
-  const [consolidatedMonth, setConsolidatedMonth] = useState('todos');
   const [isGeneratingExcel, setIsGeneratingExcel] = useState(false);
-  const [isGeneratingConsolidated, setIsGeneratingConsolidated] = useState(false);
   const [feedback, setFeedback] = useState('');
 
   useEffect(() => {
@@ -103,17 +106,32 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
     return true;
   }), [visits, allStoresSelected, selectedStoreIds, startDate, endDate]);
 
-  const totalCharged = filteredServices.reduce(
-    (sum, service) => sum + (service.valueCharged || 0), 0
-  );
-  const totalPaid = filteredServices.reduce(
-    (sum, service) => sum + (service.valuePaid || 0), 0
-  );
-  const totalDebits = filteredServices.reduce(
-    (sum, service) => sum + (service.valueDebit || 0), 0
-  );
-  const totalGross = totalCharged + totalDebits;
-  const pendingBalance = Math.max(0, totalGross - totalPaid);
+  const financialSummary = useMemo(() => {
+    if (isClient) {
+      const totalCharged = filteredServices.reduce((sum, service) => sum + (service.publicNotaFiscalTotal ?? service.valueCharged ?? 0), 0);
+      const totalPaid = filteredServices.reduce((sum, service) => sum + (service.valuePaid || 0), 0);
+      return { totalCharged, totalPaid, totalPending: Math.max(0, totalCharged - totalPaid), issues: 0 };
+    }
+    const settings: FinanceSettings = financeSettings ?? { enabled: false, ratePercent: 38, intervalDays: 30 };
+    return filteredServices.reduce((totals, service) => {
+      try {
+        const balance = calculateServiceFinancialBalance(service, purchases, payments, settings);
+        totals.totalCharged += balance.laborTotal + balance.materialTotal;
+        totals.totalPaid += balance.totalAllocated;
+        totals.totalPending += balance.totalDue;
+      } catch (error) {
+        totals.issues += 1;
+        console.error('[Relatórios] Falha no cálculo financeiro do serviço ' + service.id, error);
+      }
+      return totals;
+    }, { totalCharged: 0, totalPaid: 0, totalPending: 0, issues: 0 });
+  }, [filteredServices, isClient, purchases, payments, financeSettings]);
+
+
+  const totalCharged = financialSummary.totalCharged;
+  const totalPaid = financialSummary.totalPaid;
+  const totalGross = totalCharged;
+  const pendingBalance = financialSummary.totalPending;
 
   const availableMonths = Array.from(
     new Set(services.map((service) => service.date.slice(0, 7)).filter(Boolean))
@@ -292,15 +310,29 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
           <p className="text-2xl font-extrabold text-slate-900">{filteredVisits.length}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <p className="text-xs text-slate-500">Valor bruto dos serviços</p>
+          <p className="text-xs text-slate-500">Total calculado</p>
           <p className="text-lg font-extrabold text-slate-900">{formatCurrency(totalGross)}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-3">
-          <p className="text-xs text-slate-500">Saldo pendente</p>
+          <p className="text-xs text-slate-500">Recebido / alocado</p>
+          <p className="text-lg font-extrabold text-emerald-700">{formatCurrency(totalPaid)}</p>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3">
+          <p className="text-xs text-slate-500">Saldo pendente calculado</p>
           <p className="text-lg font-extrabold text-amber-700">{formatCurrency(pendingBalance)}</p>
         </div>
       </section>
 
+      {!isClient && financialSummary.issues > 0 && (
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          {financialSummary.issues} serviço(s) não puderam ser calculados e foram excluídos dos totais. Confira os registros antes de usar este relatório como fechamento.
+        </p>
+      )}
+      {!isClient && (
+        <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+          O resumo usa compras e pagamentos com rateio financeiro explícito. Recebimentos antigos sem alocação não são redistribuídos automaticamente.
+        </p>
+      )}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap justify-between items-center gap-2">
           <div>
@@ -389,7 +421,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
           <h2 className="font-bold text-slate-900">Exportar relatório</h2>
           <p className="text-xs text-slate-500 mt-1">Os arquivos usam os filtros e registros exibidos na prévia.</p>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <button
             type="button"
             onClick={handleExportPdf}
@@ -407,12 +439,7 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
             <FileSpreadsheet className="w-4 h-4" />
             {isGeneratingExcel ? 'Gerando Excel...' : 'Gerar Excel'}
           </button>
-          <a
-            href="/api/download-pwa-zip"
-            className="flex items-center justify-center gap-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-bold text-sm px-4 py-3"
-          >
-            <Archive className="w-4 h-4" /> Baixar ZIP do aplicativo
-          </a>
+
         </div>
         {feedback && (
           <p role="status" className="flex items-center gap-2 text-sm text-emerald-700 font-semibold">
@@ -421,38 +448,11 @@ export const RelatoriosPage: React.FC<RelatoriosPageProps> = ({
         )}
       </section>
 
-      <section className="bg-sky-50 border border-sky-200 rounded-2xl p-4 sm:p-5 space-y-3">
-        <div>
-          <h2 className="font-bold text-slate-900">Balanço mensal consolidado</h2>
-          <p className="text-xs text-slate-600 mt-1">
-            Exportação mensal mantida separada dos filtros por intervalo de datas.
-          </p>
-        </div>
-        <label className="block max-w-sm text-xs font-semibold text-slate-600 space-y-1">
-          Mês de referência
-          <select
-            value={consolidatedMonth}
-            onChange={(event) => setConsolidatedMonth(event.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-          >
-            <option value="todos">Todos os meses</option>
-            {availableMonths.map((month) => (
-              <option key={month} value={month}>
-                {month}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          onClick={handleExportConsolidated}
-          disabled={isGeneratingConsolidated || consolidatedServices.length === 0}
-          className="flex items-center gap-2 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-40 text-white font-bold text-sm px-4 py-3"
-        >
-          <Download className="w-4 h-4" />
-          {isGeneratingConsolidated ? 'Gerando balanço...' : 'Gerar balanço consolidado em PDF'}
-        </button>
-      </section>
+      {!isClient && (
+        <section className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
+          O balanço mensal em PDF está temporariamente fora desta tela enquanto a exportação é alinhada aos lançamentos financeiros privados e aos juros por compra. O resumo acima já utiliza os cálculos financeiros atuais.
+        </section>
+      )}
 
       {isClient && (
         <p className="text-xs text-slate-400 text-center">
