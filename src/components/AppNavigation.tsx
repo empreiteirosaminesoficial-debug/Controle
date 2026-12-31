@@ -11,6 +11,7 @@ import {
   Building2,
   FileSpreadsheet,
   FilePlus2,
+  FileSignature,
   ChevronDown,
 } from 'lucide-react';
 import { AppPage } from '../types';
@@ -21,6 +22,7 @@ export interface AppNavigationCounts {
   visitas?: number;
   stores?: number;
   comprovantes?: number;
+  contracts?: number;
 }
 
 interface AppNavigationProps {
@@ -98,6 +100,12 @@ export const NAV_ITEMS: NavItemConfig[] = [
     label: 'Gerador PDF',
     icon: FilePlus2,
     description: 'Criação de orçamentos, relatórios técnicos, recibos e documentos em PDF',
+  },
+  {
+    id: 'contratos',
+    label: 'Contratos',
+    icon: FileSignature,
+    description: 'Contratos liberados para clientes, assinatura eletrônica e links de compartilhamento',
   },
   {
     id: 'empresa',
@@ -209,7 +217,8 @@ export const AppNavigation: React.FC<AppNavigationProps> = ({
             item.id === 'obras' ? counts?.obras :
             item.id === 'visitas' ? counts?.visitas :
             item.id === 'clientes' ? counts?.stores :
-            item.id === 'comprovantes' ? counts?.comprovantes : undefined;
+            item.id === 'comprovantes' ? counts?.comprovantes :
+            item.id === 'contratos' ? counts?.contracts : undefined;
 
           const countToDisplay = badgeCount;
 

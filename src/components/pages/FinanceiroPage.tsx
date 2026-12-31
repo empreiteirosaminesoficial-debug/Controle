@@ -124,6 +124,16 @@ export const FinanceiroPage: React.FC<FinanceiroPageProps> = ({
     totalPending: 0,
   }), [balanceRows, purchases, payments, effectiveSettings]);
 
+  const receivedInPeriod = useMemo(() => payments
+    .filter((payment) => {
+      if (storeFilter !== 'todas' && payment.storeId !== storeFilter) return false;
+      if (startDate && payment.date < startDate) return false;
+      if (endDate && payment.date > endDate) return false;
+      return true;
+    })
+    .reduce((total, payment) => total + (Number.isFinite(payment.amount) ? payment.amount : 0), 0),
+  [payments, storeFilter, startDate, endDate]);
+
   const currencyCard = (
     title: string,
     value: number,

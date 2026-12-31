@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { onFirebaseAuthStateChanged, auth } from './lib/firebase';
+import { onFirebaseAuthStateChanged, auth, db } from './lib/firebase';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { processGoogleAuthUser, executeGoogleLogout } from './utils/googleAuthService';
 import { checkCurrentDevice, registerCurrentDevice } from './utils/deviceAuthorizationClient';
 import {
@@ -160,6 +161,7 @@ import { ClientGoogleDriveBackupCard } from './components/ClientGoogleDriveBacku
 import { InstallBanner } from './components/pwa/install-banner';
 import { GenerateReceiptModal } from './components/GenerateReceiptModal';
 import { AuthGate } from './components/AuthGate';
+import { ContratoCompartilhadoPage } from './components/pages/ContratoCompartilhadoPage';
 import { getOverduePendingSummary, isServiceOverduePending } from './utils/pendingReminder';
 import { checkAndTriggerDailyBackupReminder } from './utils/dailyBackupReminder';
 import { createClientReceiptNotification, generateReceiptNumber, saveNewGeneratedReceipt, loadGeneratedReceipts } from './utils/receiptGenerator';
@@ -179,6 +181,7 @@ const ConfiguracaoPage = React.lazy(() => import('./components/pages/Configuraca
 const RelatoriosPage = React.lazy(() => import('./components/pages/RelatoriosPage').then((m) => ({ default: m.RelatoriosPage })));
 const FinanceiroPage = React.lazy(() => import('./components/pages/FinanceiroPage').then((m) => ({ default: m.FinanceiroPage })));
 const GeradorPDFPage = React.lazy(() => import('./components/pages/GeradorPDFPage').then((m) => ({ default: m.GeradorPDFPage })));
+const ContratosPage = React.lazy(() => import('./components/pages/ContratosPage').then((m) => ({ default: m.ContratosPage })));
 
 import { PlayStoreApkModal } from './components/PlayStoreApkModal';
 import { loadWhatsAppConfig } from './utils/whatsappStorage';
@@ -269,6 +272,7 @@ function finalizePaidServiceRecord(
 }
 
 export default function App() {
+  const publicContractToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('contrato') : null;
   // --- Global App States ---
   // Dados empresariais sÃ³ sÃ£o carregados apÃ³s o Firebase confirmar o administrador.
   const [services, setServices] = useState<ServiceRecord[]>([]);
@@ -282,6 +286,7 @@ export default function App() {
 
   // --- Active Page Navigation State ---
   const [currentPage, setCurrentPage] = useState<AppPage>('dashboard');
+  const [pendingContractsCount, setPendingContractsCount] = useState(0);
 
   // --- Obras & Visitas States ---
   const [obras, setObras] = useState<ObraRecord[]>([]);
@@ -510,6 +515,35 @@ export default function App() {
       unsubscribe();
     };
   }, []);
+
+// Contador de contratos pendentes: consulta somente documentos visíveis ao perfil autenticado.
+  useEffect(() => {
+    if (!authReady || !user || user.status !== 'active') {
+      setPendingContractsCount(0);
+      return;
+    }
+    let active = true;
+    const loadPendingContracts = async () => {
+      try {
+        const base = collection(db, 'contracts');
+        const contractQuery = user.role === 'admin'
+          ? query(base)
+          : (user.authorizedStoreIds?.length
+            ? query(base, where('storeId', 'in', user.authorizedStoreIds.slice(0, 30)))
+            : null);
+        if (!contractQuery) { if (active) setPendingContractsCount(0); return; }
+        const snapshot = await getDocs(contractQuery);
+        if (active && auth.currentUser?.uid === user.id) {
+          setPendingContractsCount(snapshot.docs.filter(item => item.data().status === 'pending').length);
+        }
+      } catch (error) {
+        console.warn('[Contratos] Não foi possível atualizar o contador:', error);
+        if (active) setPendingContractsCount(0);
+      }
+    };
+    void loadPendingContracts();
+    return () => { active = false; };
+  }, [authReady, user?.id, user?.role, user?.status, user?.email, (user?.authorizedStoreIds || []).join(',')]);
 
 // Carrega dados financeiros privados somente após confirmar a sessão administrativa.
   useEffect(() => {
@@ -3019,6 +3053,8 @@ export default function App() {
   }, [user]);
 
   // Aguarda o Firebase confirmar a identidade antes de renderizar qualquer Ã¡rea protegida.
+  if (publicContractToken) return <ContratoCompartilhadoPage token={publicContractToken} />;
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600">
@@ -3142,9 +3178,23 @@ export default function App() {
                 ),
             stores: visibleStores.length,
             comprovantes: totalComprovantesCount,
+            contracts: pendingContractsCount,
           }}
           isClient={isClient}
         />
+
+        {currentPage === 'dashboard' && pendingContractsCount > 0 && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="rounded-xl bg-amber-100 p-2 text-amber-800"><FileSpreadsheet className="h-5 w-5" /></div>
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-950">{pendingContractsCount} contrato(s) aguardando assinatura</h3>
+                <p className="mt-1 text-xs text-amber-800">Consulte o documento e conclua a assinatura dentro do prazo informado.</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => setCurrentPage('contratos')} className="rounded-xl bg-amber-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-amber-800">Abrir contratos</button>
+          </div>
+        )}
 
         {/* Client Portal Status Banner */}
         {isClient && (
@@ -3676,6 +3726,14 @@ export default function App() {
         )}
 
         {/* ================= PAGE 8: CONFIGURAÃ‡ÃƒO (Apenas GestÃ£o) ================= */}
+        {currentPage === 'contratos' && (
+          <div className="animate-in fade-in duration-200">
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando contratos...</div>}>
+              <ContratosPage user={user} stores={visibleStores} />
+            </React.Suspense>
+          </div>
+        )}
+
         {currentPage === 'configuracao' && !isClient && (
           <div className="animate-in fade-in duration-200">
             <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
