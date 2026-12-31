@@ -160,6 +160,7 @@ import { ClientGoogleDriveBackupCard } from './components/ClientGoogleDriveBacku
 import { InstallBanner } from './components/pwa/install-banner';
 import { GenerateReceiptModal } from './components/GenerateReceiptModal';
 import { AuthGate } from './components/AuthGate';
+import { ContratoCompartilhadoPage } from './components/pages/ContratoCompartilhadoPage';
 import { getOverduePendingSummary, isServiceOverduePending } from './utils/pendingReminder';
 import { checkAndTriggerDailyBackupReminder } from './utils/dailyBackupReminder';
 import { createClientReceiptNotification, generateReceiptNumber, saveNewGeneratedReceipt, loadGeneratedReceipts } from './utils/receiptGenerator';
@@ -179,6 +180,7 @@ const ConfiguracaoPage = React.lazy(() => import('./components/pages/Configuraca
 const RelatoriosPage = React.lazy(() => import('./components/pages/RelatoriosPage').then((m) => ({ default: m.RelatoriosPage })));
 const FinanceiroPage = React.lazy(() => import('./components/pages/FinanceiroPage').then((m) => ({ default: m.FinanceiroPage })));
 const GeradorPDFPage = React.lazy(() => import('./components/pages/GeradorPDFPage').then((m) => ({ default: m.GeradorPDFPage })));
+const ContratosPage = React.lazy(() => import('./components/pages/ContratosPage').then((m) => ({ default: m.ContratosPage })));
 
 import { PlayStoreApkModal } from './components/PlayStoreApkModal';
 import { loadWhatsAppConfig } from './utils/whatsappStorage';
@@ -269,6 +271,7 @@ function finalizePaidServiceRecord(
 }
 
 export default function App() {
+  const publicContractToken = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('contrato') : null;
   // --- Global App States ---
   // Dados empresariais sÃ³ sÃ£o carregados apÃ³s o Firebase confirmar o administrador.
   const [services, setServices] = useState<ServiceRecord[]>([]);
@@ -3019,6 +3022,8 @@ export default function App() {
   }, [user]);
 
   // Aguarda o Firebase confirmar a identidade antes de renderizar qualquer Ã¡rea protegida.
+  if (publicContractToken) return <ContratoCompartilhadoPage token={publicContractToken} />;
+
   if (!authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-600">
@@ -3676,6 +3681,14 @@ export default function App() {
         )}
 
         {/* ================= PAGE 8: CONFIGURAÃ‡ÃƒO (Apenas GestÃ£o) ================= */}
+        {currentPage === 'contratos' && (
+          <div className="animate-in fade-in duration-200">
+            <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando contratos...</div>}>
+              <ContratosPage user={user} stores={visibleStores} />
+            </React.Suspense>
+          </div>
+        )}
+
         {currentPage === 'configuracao' && !isClient && (
           <div className="animate-in fade-in duration-200">
             <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-500">Carregando pÃ¡gina...</div>}>
