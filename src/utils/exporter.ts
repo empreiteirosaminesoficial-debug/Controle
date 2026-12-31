@@ -82,9 +82,9 @@ export function exportServicesToPdf(
   const boxHeight = 16;
 
   const metrics = [
-    { label: 'TOTAL COBRADO', value: formatCurrency(totalCharged), color: [15, 23, 42] },
-    { label: 'TOTAL PAGO', value: formatCurrency(totalPaid), color: [16, 185, 129] },
-    { label: options.isClient ? 'TOTAL FINAL' : 'MATERIAIS / NF', value: formatCurrency(options.isClient ? totalCharged : totalDebits), color: [147, 51, 234] },
+    { label: options.isClient ? 'TOTAL FINAL' : 'TOTAL MÃO DE OBRA', value: formatCurrency(totalCharged), color: [15, 23, 42] },
+    { label: 'TOTAL RECEBIDO', value: formatCurrency(totalPaid), color: [16, 185, 129] },
+    { label: options.isClient ? 'DETALHAMENTO' : 'MATERIAIS / NF', value: options.isClient ? '—' : formatCurrency(totalDebits), color: [147, 51, 234] },
     { label: 'SALDO A RECEBER', value: formatCurrency(balancePending > 0 ? balancePending : 0), color: [2, 132, 199] },
   ];
 
@@ -115,11 +115,17 @@ export function exportServicesToPdf(
       s.storeName,
       `${s.description}\nExecução: ${s.executionStatus === 'finalizado' ? 'Finalizado' : s.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, s.progressPercent || 0))}%)` : 'Iniciado'}`,
       s.category,
-      formatCurrency(options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged)),
-      options.isClient ? '-' : formatCurrency(options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit),
-      formatCurrency(options.financeByService
-        ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
-        : (s.valuePaid || 0)),
+      options.financeByService
+        ? (options.financeByService[s.id] ? formatCurrency(options.financeByService[s.id].laborTotal) : 'N/D')
+        : formatCurrency(options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged || 0)),
+      options.isClient ? '-' : options.financeByService
+        ? (options.financeByService[s.id] ? formatCurrency(options.financeByService[s.id].materialTotal) : 'N/D')
+        : formatCurrency(s.valueDebit || 0),
+      options.financeByService
+        ? (options.financeByService[s.id]
+          ? formatCurrency(options.financeByService[s.id].laborPaid + options.financeByService[s.id].materialPaid)
+          : 'N/D')
+        : formatCurrency(s.valuePaid || 0),
       statusInfo.label,
       photosCount > 0 ? `${photosCount} foto(s)` : 'Sem foto',
     ];
@@ -296,14 +302,20 @@ export async function exportServicesToExcel(
       cnpj: s.storeCnpj,
       descricao: s.description,
       categoria: s.category,
-      cobrado: options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged),
-      debitos: options.isClient ? 0 : (options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit),
+      cobrado: options.financeByService
+        ? (options.financeByService[s.id]?.laborTotal ?? null)
+        : (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : s.valueCharged),
+      debitos: options.isClient ? null : options.financeByService
+        ? (options.financeByService[s.id]?.materialTotal ?? null)
+        : s.valueDebit,
       pago: options.financeByService
-        ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
+        ? (options.financeByService[s.id]
+          ? options.financeByService[s.id].laborPaid + options.financeByService[s.id].materialPaid
+          : null)
         : (s.valuePaid || 0),
       saldo: options.financeByService
-        ? (options.financeByService[s.id]?.totalDue || 0)
-        : Math.max(0, (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged + (options.isClient ? 0 : s.valueDebit))) - (s.valuePaid || 0)),
+        ? (options.financeByService[s.id]?.totalDue ?? null)
+        : Math.max(0, (options.isClient ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0) : (s.valueCharged + s.valueDebit)) - (s.valuePaid || 0)),
       status: getStatusDetails(s.paymentStatus).label,
       statusExecucao: s.executionStatus === 'finalizado' ? 'Finalizado' : s.executionStatus === 'pendente' ? `Pendente (${Math.min(100, Math.max(0, s.progressPercent || 0))}%)` : 'Iniciado',
       forma: s.paymentMethod,
