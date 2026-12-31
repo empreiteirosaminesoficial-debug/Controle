@@ -347,12 +347,18 @@ export async function exportServicesToExcel(
       qtdServicos: 0,
     };
 
-    current.totalCobrado += options.isClient
-      ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0)
-      : (options.financeByService?.[s.id]?.laborTotal ?? s.valueCharged ?? 0);
-    current.totalDebitos += options.isClient ? 0 : (options.financeByService?.[s.id]?.materialTotal ?? s.valueDebit ?? 0);
+    current.totalCobrado += options.financeByService
+      ? (options.financeByService[s.id]?.laborTotal || 0)
+      : options.isClient
+        ? (s.publicNotaFiscalTotal ?? s.valueCharged ?? 0)
+        : (s.valueCharged || 0);
+    current.totalDebitos += options.isClient ? 0 : options.financeByService
+      ? (options.financeByService[s.id]?.materialTotal || 0)
+      : (s.valueDebit || 0);
     current.totalPago += options.financeByService
-      ? (options.financeByService[s.id]?.laborPaid || 0) + (options.financeByService[s.id]?.materialPaid || 0)
+      ? (options.financeByService[s.id]
+        ? options.financeByService[s.id].laborPaid + options.financeByService[s.id].materialPaid
+        : 0)
       : (s.valuePaid || 0);
     current.qtdServicos += 1;
 
