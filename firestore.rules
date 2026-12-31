@@ -149,8 +149,7 @@ service cloud.firestore {
 
       match /signatures/{uid} {
         allow read: if isAdmin()
-          || (signedIn() && request.auth.uid == uid
-            && get(/databases/$(database)/documents/contracts/$(contractId)).data.recipientEmail == request.auth.token.email
+          || (signedIn()
             && isStoreMember(get(/databases/$(database)/documents/contracts/$(contractId)).data.storeId));
         allow create: if signedIn()
           && request.auth.uid == uid
