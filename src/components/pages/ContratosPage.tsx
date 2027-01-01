@@ -80,7 +80,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
           next[row.id] = sigSnap.docs.map(item => item.data() as SignatureRecord);
         }
       }));
-      const completedRows = rows.map(row => allRequiredSignersSigned(row, next[row.id] || []) ? { ...row, status: 'signed' as const } : row);
+      const completedRows = rows.map(row => row.status === 'pending' && allRequiredSignersSigned(row, next[row.id] || []) ? { ...row, status: 'signed' as const } : row);
       if (isAdmin) await Promise.all(completedRows.filter(row => row.status === 'signed' && rows.find(original => original.id === row.id)?.status !== 'signed').map(row => updateDoc(doc(db, 'contracts', row.id), { status: 'signed', signedAt: serverTimestamp() })));
       setContracts(completedRows);
       setSignatures(next);
