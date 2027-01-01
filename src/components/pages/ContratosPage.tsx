@@ -6,18 +6,19 @@ import type { StoreProfile, UserProfile } from '../../types';
 
 type ContractRecord = {
   id: string; title: string; content: string; storeId: string; storeName: string;
-  recipientEmail: string; recipientName: string; createdByUid: string; createdAt?: any;
+  recipientEmail: string; recipientEmails?: string[]; signers?: Array<{email:string; role:string; required:boolean}>; recipientName: string; createdByUid: string; createdAt?: any;
   dueAt?: string; status: 'pending' | 'signed' | 'cancelled'; requiredLevel: 1 | 3;
   signedAt?: any; signedByUid?: string;
 };
-type SignatureRecord = { uid: string; email: string; displayName: string; signatureDataUrl: string; consentText: string; signedAt?: any };
+type SignatureRecord = { uid: string; email: string; displayName: string; role?: string; signatureDataUrl: string; consentText: string; signedAt?: any };
 
 interface Props { user: UserProfile; stores: StoreProfile[]; }
 
 export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
   const isAdmin = user.role === 'admin';
   const [contracts, setContracts] = useState<ContractRecord[]>([]);
-  const [signatures, setSignatures] = useState<Record<string, SignatureRecord>>({});
+  const [signatures, setSignatures] = useState<Record<string, SignatureRecord[]>>({});
+  const [signers, setSigners] = useState<Array<{email:string;role:string;required:boolean}>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ContractRecord | null>(null);
@@ -35,7 +36,10 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
 
   const selectedStore = stores.find(s => s.id === storeId);
   useEffect(() => { setRecipientEmail(selectedStore?.ownerEmail || selectedStore?.email || ''); }, [selectedStore?.id]);
-  const canSign = !isAdmin && selected?.status === 'pending' && selected.recipientEmail.toLowerCase() === user.email.toLowerCase();
+  const selectedSigners = selected?.signers?.length ? selected.signers : (selected?.recipientEmail ? [{email:selected.recipientEmail, role:'Contratante', required:true}] : []);
+  const currentSigner = selectedSigners.find(s => s.email.toLowerCase() === user.email.toLowerCase());
+  const alreadySigned = !!(selected && (signatures[selected.id] || []).some(s => s.uid === user.id));
+  const canSign = !isAdmin && selected?.status === 'pending' && !!currentSigner && !alreadySigned;
 
   const load = async () => {
     setLoading(true); setError('');
@@ -62,15 +66,14 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
         });
         setShareLinks(activeLinks);
       }
-      const next: Record<string, SignatureRecord> = {};
+      const next: Record<string, SignatureRecord[]> = {};
       await Promise.all(rows.map(async row => {
         if (isAdmin) {
           const sigSnap = await getDocs(collection(db, 'contracts', row.id, 'signatures'));
-          const sig = sigSnap.docs[0];
-          if (sig) next[row.id] = sig.data() as SignatureRecord;
+          next[row.id] = sigSnap.docs.map(item => item.data() as SignatureRecord);
         } else {
-          const sig = await getDoc(doc(db, 'contracts', row.id, 'signatures', user.id));
-          if (sig.exists()) next[row.id] = sig.data() as SignatureRecord;
+          const sigSnap = await getDocs(collection(db, 'contracts', row.id, 'signatures'));
+          next[row.id] = sigSnap.docs.map(item => item.data() as SignatureRecord);
         }
       }));
       setSignatures(next);
@@ -82,18 +85,20 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
 
   useEffect(() => { void load(); }, [user.id, user.email, isAdmin, (user.authorizedStoreIds || []).join(',')]);
 
-  const resetForm = () => { setTitle(''); setContent(''); setDueAt(''); setRequiredLevel(3); };
+  const resetForm = () => { setTitle(''); setContent(''); setDueAt(''); setRequiredLevel(3); setSigners([]); };
   const createContract = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!isAdmin || !auth.currentUser || !selectedStore || !title.trim() || !content.trim()) return;
-    const targetEmail = recipientEmail.trim().toLowerCase();
-    if (!targetEmail) { setError('O cadastro da empresa precisa ter o e-mail do cliente para receber o contrato.'); return; }
+    const normalizedSigners = signers.map(s => ({...s,email:s.email.trim().toLowerCase()})).filter(s => s.email);
+    if (recipientEmail.trim() && !normalizedSigners.some(s => s.email === recipientEmail.trim().toLowerCase())) normalizedSigners.unshift({email:recipientEmail.trim().toLowerCase(),role:'Contratante',required:true});
+    const uniqueSigners = normalizedSigners.filter((s,i,a)=>a.findIndex(x=>x.email===s.email)===i);
+    if (!uniqueSigners.length) { setError('Adicione pelo menos um participante com e-mail válido.'); return; }
     setSaving(true); setError(''); setMessage('');
     try {
       await addDoc(collection(db, 'contracts'), {
         title: title.trim().slice(0, 160), content: content.trim().slice(0, 60000),
         storeId: selectedStore.id, storeName: selectedStore.nomeFantasia,
-        recipientEmail: targetEmail, recipientName: selectedStore.razaoSocial || selectedStore.nomeFantasia,
+        recipientEmail: uniqueSigners[0].email, recipientEmails: uniqueSigners.map(s=>s.email), signers: uniqueSigners, recipientName: selectedStore.razaoSocial || selectedStore.nomeFantasia,
         createdByUid: auth.currentUser.uid, createdByEmail: user.email,
         createdAt: serverTimestamp(), dueAt: dueAt || '', status: 'pending',
         requiredLevel, signatureLevelLabel: requiredLevel === 3 ? 'Conta Google + rubrica desenhada' : 'Conta Google',
@@ -166,10 +171,9 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       const batch = writeBatch(db);
       const parent = doc(db, 'contracts', selected.id);
       const signature = doc(db, 'contracts', selected.id, 'signatures', auth.currentUser.uid);
-      batch.set(signature, { uid: auth.currentUser.uid, email: user.email, displayName: user.name, signatureDataUrl, consentText, signedAt: serverTimestamp(), authentication: 'Firebase Google Auth' });
-      batch.update(parent, { status: 'signed', signedAt: serverTimestamp(), signedByUid: auth.currentUser.uid });
+      batch.set(signature, { uid: auth.currentUser.uid, email: user.email, displayName: user.name, role: currentSigner?.role || 'Participante', signatureDataUrl, consentText, signedAt: serverTimestamp(), authentication: 'Firebase Google Auth' });
       await batch.commit();
-      setSelected(null); setMessage('Assinatura registrada com sucesso.'); await load();
+      setSelected(null); setMessage('Sua assinatura foi registrada. O contrato será concluído quando todos os participantes obrigatórios assinarem.'); await load();
     } catch (e: any) { setError(e?.message || 'Não foi possível registrar a assinatura.'); }
     finally { setSaving(false); }
   };
@@ -184,8 +188,8 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
     const w = window.open('', '_blank'); if (!w) return;
     const escapeHtml = (value: string) => value.replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c] || c));
     const safe = escapeHtml(contract.content);
-    const signature = signatures[contract.id];
-    const signatureBlock = signature ? '<section style="margin-top:40px;border-top:1px solid #cbd5e1;padding-top:20px"><h2>Registro de assinatura eletrônica</h2><p>Assinado por '+escapeHtml(signature.displayName)+' ('+escapeHtml(signature.email)+')</p>'+(signature.signatureDataUrl ? '<img alt="Rubrica eletrônica" style="max-width:320px;max-height:90px" src="'+signature.signatureDataUrl+'">' : '')+'<p>'+escapeHtml(signature.consentText)+'</p><p>Data/hora: '+(signature.signedAt?.toDate?.() ? signature.signedAt.toDate().toLocaleString('pt-BR') : 'registrada no servidor')+'</p><p>Autenticação: conta Google vinculada ao Firebase.</p></section>' : '';
+    const contractSignatures = signatures[contract.id] || [];
+    const signatureBlock = contractSignatures.map(signature => '<section style="margin-top:24px;border-top:1px solid #cbd5e1;padding-top:16px"><h2>Registro de assinatura — '+escapeHtml(signature.role || 'Participante')+'</h2><p>Assinado por '+escapeHtml(signature.displayName)+' ('+escapeHtml(signature.email)+')</p>'+(signature.signatureDataUrl ? '<img alt="Rubrica eletrônica" style="max-width:320px;max-height:90px" src="'+signature.signatureDataUrl+'">' : '')+'<p>'+escapeHtml(signature.consentText)+'</p><p>Data/hora: '+(signature.signedAt?.toDate?.() ? signature.signedAt.toDate().toLocaleString('pt-BR') : 'registrada no servidor')+'</p><p>Autenticação: conta Google vinculada ao Firebase.</p></section>').join('');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>'+escapeHtml(contract.title)+'</title><style>body{font:15px Arial;line-height:1.7;max-width:850px;margin:40px auto;padding:0 24px;color:#172033}h1{font-size:24px}pre{white-space:pre-wrap;font:inherit}</style></head><body><h1>'+escapeHtml(contract.title)+'</h1><p><b>Empresa:</b> '+escapeHtml(contract.storeName)+'</p><pre>'+safe+'</pre>'+signatureBlock+'<p>Empreiteiro Saminês · Documento eletrônico</p></body></html>');
     w.document.close(); w.print();
   };
@@ -201,7 +205,7 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
       <h2 className="flex items-center gap-2 font-extrabold text-slate-900"><Plus className="h-5 w-5 text-emerald-700"/> Novo contrato</h2>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-bold text-slate-600">Empresa / Cliente<select value={storeId} onChange={e=>setStoreId(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm">{stores.map(s=><option key={s.id} value={s.id}>{s.nomeFantasia}</option>)}</select></label>
-        <label className="text-xs font-bold text-slate-600">E-mail Google do cliente<input type="email" value={recipientEmail} onChange={e=>setRecipientEmail(e.target.value)} required className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm" placeholder="cliente@gmail.com"/></label>
+        <div className="sm:col-span-2 rounded-xl border border-slate-200 p-3"><div className="mb-2 flex items-center justify-between"><span className="text-xs font-bold text-slate-700">Participantes e funções</span><button type="button" onClick={()=>setSigners(v=>[...v,{email:'',role:'Testemunha',required:true}])} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white"><Plus className="h-3.5 w-3.5"/> Adicionar e-mail</button></div>{(signers.length?signers:[{email:recipientEmail,role:'Contratante',required:true}]).map((signer,index)=><div key={index} className="mb-2 grid gap-2 sm:grid-cols-[1fr_180px_auto]"><input type="email" value={signer.email} onChange={e=>setSigners(v=>{const a=v.length?[...v]:[{email:recipientEmail,role:'Contratante',required:true}];a[index]={...a[index],email:e.target.value};return a;})} required className="rounded-lg border border-slate-300 p-2.5 text-sm" placeholder="email@gmail.com"/><select value={signer.role} onChange={e=>setSigners(v=>{const a=v.length?[...v]:[{email:recipientEmail,role:'Contratante',required:true}];a[index]={...a[index],role:e.target.value};return a;})} className="rounded-lg border border-slate-300 p-2.5 text-sm"><option>Contratante</option><option>Contratado</option><option>Testemunha 1</option><option>Testemunha 2</option><option>Representante</option><option>Outra testemunha</option></select><button type="button" disabled={index===0} onClick={()=>setSigners(v=>v.filter((_,i)=>i!==index))} className="rounded-lg border border-rose-200 px-3 text-xs font-bold text-rose-700 disabled:opacity-30">Remover</button></div>)}<p className="text-[11px] text-slate-500">Cada e-mail terá sua própria função e deverá assinar com a respectiva conta Google. Todos os participantes cadastrados são obrigatórios.</p></div>
         <label className="text-xs font-bold text-slate-600">Título<input value={title} onChange={e=>setTitle(e.target.value)} required maxLength={160} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm" placeholder="Ex.: Contrato de prestação de serviços"/></label>
         <label className="text-xs font-bold text-slate-600">Prazo para assinatura<input type="date" value={dueAt} onChange={e=>setDueAt(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"/></label>
         <label className="text-xs font-bold text-slate-600">Nível de assinatura<select value={requiredLevel} onChange={e=>setRequiredLevel(Number(e.target.value) as 1|3)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm"><option value={1}>Nível 1 — Google autenticado</option><option value={3}>Nível 3 — Google + rubrica desenhada</option></select></label>
@@ -212,14 +216,14 @@ export const ContratosPage: React.FC<Props> = ({ user, stores }) => {
     </form>}
     <section className="space-y-3"><div className="flex items-center justify-between"><h2 className="font-extrabold text-slate-900">{isAdmin?'Contratos emitidos':'Documentos da minha empresa'}</h2><button onClick={()=>void load()} className="text-xs font-bold text-emerald-800">Atualizar</button></div>
       {loading ? <div className="flex items-center gap-2 rounded-xl bg-white p-5 text-sm text-slate-500"><Loader2 className="h-4 w-4 animate-spin"/> Carregando documentos...</div> : contracts.length===0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500"><FileText className="mx-auto mb-2 h-8 w-8 text-slate-300"/>Nenhum contrato liberado ainda.</div> : contracts.map(c=><article key={c.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-extrabold text-slate-900">{c.title}</h3><p className="mt-1 text-xs text-slate-500">{c.storeName} · {c.recipientEmail}</p><p className="mt-1 text-xs text-slate-500">Prazo: {c.dueAt ? new Date(c.dueAt+'T12:00:00').toLocaleDateString('pt-BR') : 'Não definido'} · Nível {c.requiredLevel} {c.dueAt && <span className={Date.parse(c.dueAt+'T23:59:59') < Date.now() ? 'font-extrabold text-rose-700' : Math.ceil((Date.parse(c.dueAt+'T23:59:59')-Date.now())/86400000) <= 3 ? 'font-extrabold text-amber-700' : 'text-emerald-700'}>{Date.parse(c.dueAt+'T23:59:59') < Date.now() ? ' · Prazo vencido' : Math.ceil((Date.parse(c.dueAt+'T23:59:59')-Date.now())/86400000) <= 3 ? ' · Vence em breve' : ' · Dentro do prazo'}</span>}</p></div><span className={'rounded-full px-3 py-1 text-xs font-bold '+(c.status==='signed'?'bg-emerald-100 text-emerald-800':c.status==='cancelled'?'bg-slate-100 text-slate-600':'bg-amber-100 text-amber-800')}>{c.status==='signed'?'Assinado':c.status==='cancelled'?'Cancelado':'Aguardando assinatura'}</span></div>
-        {signatures[c.id] && <p className="mt-2 text-xs text-emerald-800">Assinado por {signatures[c.id].displayName} ({signatures[c.id].email}).</p>}
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-extrabold text-slate-900">{c.title}</h3><p className="mt-1 text-xs text-slate-500">{c.storeName} · {(c.recipientEmails||[c.recipientEmail]).join(', ')}</p><p className="mt-1 text-xs text-slate-500">Prazo: {c.dueAt ? new Date(c.dueAt+'T12:00:00').toLocaleDateString('pt-BR') : 'Não definido'} · Nível {c.requiredLevel} {c.dueAt && <span className={Date.parse(c.dueAt+'T23:59:59') < Date.now() ? 'font-extrabold text-rose-700' : Math.ceil((Date.parse(c.dueAt+'T23:59:59')-Date.now())/86400000) <= 3 ? 'font-extrabold text-amber-700' : 'text-emerald-700'}>{Date.parse(c.dueAt+'T23:59:59') < Date.now() ? ' · Prazo vencido' : Math.ceil((Date.parse(c.dueAt+'T23:59:59')-Date.now())/86400000) <= 3 ? ' · Vence em breve' : ' · Dentro do prazo'}</span>}</p></div><span className={'rounded-full px-3 py-1 text-xs font-bold '+(c.status==='signed'?'bg-emerald-100 text-emerald-800':c.status==='cancelled'?'bg-slate-100 text-slate-600':'bg-amber-100 text-amber-800')}>{c.status==='signed'?'Assinado':c.status==='cancelled'?'Cancelado':'Aguardando assinatura'}</span></div>
+        <div className="mt-2 space-y-1">{(c.signers?.length?c.signers:(c.recipientEmail?[{email:c.recipientEmail,role:'Contratante',required:true}]:[])).map((sg,i)=>{const signed=(signatures[c.id]||[]).find(x=>x.email.toLowerCase()===sg.email.toLowerCase());return <p key={i} className="text-xs"><span className="font-bold">{sg.role} — {sg.email}:</span> <span className={signed?'text-emerald-700':'text-amber-700'}>{signed?'Assinou':'Pendente'}</span></p>;})}</div>
         <div className="mt-3 flex flex-wrap gap-2"><button onClick={()=>{setSelected(c);clearSignature();}} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Visualizar / {canSign?'Assinar':'Abrir'}</button><button onClick={()=>downloadContract(c)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Imprimir / Salvar PDF</button>{isAdmin && c.status!=='cancelled' && <button onClick={()=>void createShareLink(c)} className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-800"><Link2 className="h-3.5 w-3.5"/> Criar link (7 dias)</button>}{isAdmin && c.status==='pending' && <button onClick={()=>void cancelContract(c)} className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700"><XCircle className="h-3.5 w-3.5"/> Cancelar</button>}</div>
         {shareLinks[c.id] && <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2"><input readOnly value={shareLinks[c.id]} className="min-w-0 flex-1 bg-transparent text-xs text-slate-600"/><button onClick={()=>void navigator.clipboard.writeText(shareLinks[c.id])} className="inline-flex items-center gap-1 text-xs font-bold text-emerald-800"><Copy className="h-3.5 w-3.5"/> Copiar</button><button onClick={()=>void revokeShareLink(c)} className="text-xs font-bold text-rose-700">Revogar</button></div>}
       </article>)}
     </section>
-    {selected && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"><div className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{selected.title}</h2><p className="text-xs text-slate-500">{selected.storeName} · {selected.recipientEmail}</p></div><button onClick={()=>setSelected(null)} aria-label="Fechar"><XCircle className="h-6 w-6 text-slate-400"/></button></div><pre className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-800">{selected.content}</pre>
-      {canSign && <div className="mt-5 space-y-3 border-t border-slate-200 pt-4"><h3 className="font-extrabold">Confirmação de assinatura eletrônica</h3>{selected.requiredLevel===3 && <><p className="text-xs text-slate-500">Desenhe sua rubrica abaixo. Use o dedo no celular ou o mouse no computador.</p><canvas ref={canvasRef} width={640} height={180} onPointerDown={startDrawing} onPointerMove={draw} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} className="w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white"/><button onClick={clearSignature} className="text-xs font-bold text-slate-600">Limpar assinatura</button></>}<p className="rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Ao confirmar, declaro que li o contrato integralmente e concordo com seus termos. A assinatura ficará vinculada à conta Google autenticada, à data/hora e às evidências técnicas registradas.</p><button disabled={saving} onClick={()=>void signContract()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><FileSignature className="h-4 w-4"/> Confirmar e assinar</button></div>}
+    {selected && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"><div className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black">{selected.title}</h2><p className="text-xs text-slate-500">{selected.storeName} · {selected.recipientEmails?.join(', ') || selected.recipientEmail}</p></div><button onClick={()=>setSelected(null)} aria-label="Fechar"><XCircle className="h-6 w-6 text-slate-400"/></button></div><pre className="mt-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-800">{selected.content}</pre>
+      {canSign && <div className="mt-5 space-y-3 border-t border-slate-200 pt-4"><h3 className="font-extrabold">Assinatura como {currentSigner?.role}</h3>{selected.requiredLevel===3 && <><p className="text-xs text-slate-500">Desenhe sua rubrica abaixo. Use o dedo no celular ou o mouse no computador.</p><canvas ref={canvasRef} width={640} height={180} onPointerDown={startDrawing} onPointerMove={draw} onPointerUp={finishDrawing} onPointerCancel={finishDrawing} className="w-full touch-none rounded-xl border border-dashed border-slate-400 bg-white"/><button onClick={clearSignature} className="text-xs font-bold text-slate-600">Limpar assinatura</button></>}<p className="rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Ao confirmar, declaro que li o contrato integralmente e concordo com seus termos. A assinatura ficará vinculada à conta Google autenticada, à data/hora e às evidências técnicas registradas.</p><button disabled={saving} onClick={()=>void signContract()} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"><FileSignature className="h-4 w-4"/> Confirmar e assinar</button></div>}
     </div></div>}
   </div>;
 };
